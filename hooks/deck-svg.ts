@@ -25,16 +25,19 @@ export type BarOptions = {
 }
 
 /** Teintes du remplissage selon l'état. */
-const FILL: Record<BarStatus, string> = { done: '#1D9E75', running: '#7F77DD', failed: '#E24B4A' }
+// Mesurées sur la vidéo de référence : violet saturé, vert franc ; texte blanc sur toutes les pastilles.
+const FILL: Record<BarStatus, string> = { done: '#1FA34A', running: '#8B6CF6', failed: '#E24B4A' }
+const PILL_TEXT: Record<BarStatus, string> = { done: '#fff', running: '#fff', failed: '#fff' }
 
 /** Largeur par défaut (px) quand l'appelant n'en donne pas. */
 const DEFAULT_W = 600
-export const BAR_HEIGHT = 24
+export const BAR_HEIGHT = 28
 const VIEW_H = BAR_HEIGHT
-const RADIUS = 12
-const PILL_H = 20
-const PILL_PAD = 16
-const CHAR_W = 7
+const RADIUS = 14
+/** Pastille pleine hauteur, comme la référence. */
+const PILL_H = BAR_HEIGHT
+const PILL_PAD = 36
+const CHAR_W = 8
 const PILL_MIN_W = 40
 /** Remplissage en cours : part de départ, part maximale, et temps (ms) pour s'en approcher. */
 const START_RATIO = 0.18
@@ -54,40 +57,42 @@ export const fillRatio = (status: BarStatus, elapsedMs = 0): number =>
     ? 1
     : START_RATIO + (MAX_RATIO - START_RATIO) * (1 - Math.exp(-Math.max(0, elapsedMs) / EASE_MS))
 
-/** Animations CSS (en cours seulement) : grain qui scintille, points blancs, reflet qui balaie. */
-const animations = (w: number) => `<style>
-.g1{animation:tw 1.2s steps(2,end) infinite}
-.g2{animation:tw 1.2s steps(2,end) infinite;animation-delay:-.6s}
-.sp{animation:sp 1.6s ease-in-out infinite;opacity:0}
-.sw{animation:sw 2.2s linear infinite}
-@keyframes tw{0%,100%{opacity:.9}50%{opacity:.45}}
-@keyframes sp{0%,100%{opacity:0}50%{opacity:.95}}
-@keyframes sw{from{transform:translateX(-120px)}to{transform:translateX(${w}px)}}
+/**
+ * Animations CSS (en cours seulement), aussi discrètes que la vidéo de référence : le grain scintille à
+ * peine (deux couches en alternance), les points blancs respirent lentement ; pas de reflet qui balaie.
+ */
+const ANIMATIONS = `<style>
+.g1{animation:tw 1.6s steps(2,end) infinite}
+.g2{animation:tw 1.6s steps(2,end) infinite;animation-delay:-.8s}
+.sp{animation:sp 2.4s ease-in-out infinite}
+@keyframes tw{0%,100%{opacity:.95}50%{opacity:.75}}
+@keyframes sp{0%,100%{opacity:.35}50%{opacity:.9}}
 </style>`
 
-/** Points blancs à des places stables (même place d'un dessin à l'autre), dans la zone remplie. */
-const sparkles = (fillW: number, live: boolean): string =>
-  Array.from({ length: SPARKLES }, (_, i) => {
-    const x = Math.round(((i * 0.618034 * 997) % 1) * Math.max(20, fillW - 40)) + 10
-    const y = 6 + ((i * 7) % 3) * 6
-    const delay = live ? ` style="animation-delay:-${(i * 0.37).toFixed(2)}s"` : ''
-    return `<circle class="${live ? 'sp' : ''}" cx="${x}" cy="${y}" r="1.4" fill="#fff"${delay} opacity="${live ? 0 : 0.55}"/>`
+/** Points blancs sur l'axe de la barre, rares (2 ou 3 sur une barre, comme la vidéo), avant la pastille. */
+const SPARK_STEP = 150
+const sparkles = (endX: number, live: boolean): string =>
+  Array.from({ length: Math.min(SPARKLES, Math.floor((endX - 30) / SPARK_STEP)) }, (_, i) => {
+    const delay = live ? ` style="animation-delay:-${(i * 0.9).toFixed(2)}s"` : ''
+    return `<circle class="${live ? 'sp' : ''}" cx="${70 + i * SPARK_STEP}" cy="${VIEW_H / 2}" r="1.6" fill="#fff"${delay} opacity="0.8"/>`
   }).join('')
 
 /** Grain pixel pseudo-aléatoire (stable) sur une tuile de 24 × 24 : plus proche du bruit de la vidéo qu'une grille. */
 const GRAIN_TILE = 24
-const GRAIN_DOTS = 90
 /** Bruit déterministe dans [0, 1) (hachage sinus classique) : même grain à chaque dessin. */
 const noise = (n: number) => {
   const s = Math.sin(n * 12.9898) * 43758.5453
   return s - Math.floor(s)
 }
+/** Vidéo de référence : grille régulière de points carrés (pas de 3 px), certains éteints, luminosité variable. */
+const GRAIN_STEP = 3
 const grainTile = (color: string): string =>
-  Array.from({ length: GRAIN_DOTS }, (_, i) => {
-    const x = Math.floor(noise(i * 2) * 12) * 2
-    const y = Math.floor(noise(i * 2 + 1) * 12) * 2
-    const o = (0.35 + noise(i + 500) * 0.6).toFixed(2)
-    return `<rect x="${x}" y="${y}" width="1.6" height="1.6" fill="${color}" opacity="${o}"/>`
+  Array.from({ length: (GRAIN_TILE / GRAIN_STEP) ** 2 }, (_, i) => {
+    const n = noise(i + 500)
+    if (n < 0.25) return ''
+    const x = (i % (GRAIN_TILE / GRAIN_STEP)) * GRAIN_STEP
+    const y = Math.floor(i / (GRAIN_TILE / GRAIN_STEP)) * GRAIN_STEP
+    return `<rect x="${x}" y="${y}" width="2" height="2" fill="${color}" opacity="${(0.3 + n * 0.7).toFixed(2)}"/>`
   }).join('')
 
 export type AgentBandOptions = {
@@ -100,41 +105,66 @@ export type AgentBandOptions = {
   width: number
 }
 
-const BAND_H = 22
-// Gras 12,5 px : un peu plus large que la pastille, pour ne jamais chevaucher l'action.
-const BAND_CHAR_W = 7.6
-const BAND_FONT = `font-size="12.5" font-family="-apple-system,BlinkMacSystemFont,sans-serif" dominant-baseline="central"`
+/** Hauteur de la ligne d'agent (pas vertical) ; la bande teintée, plus fine, y est centrée (référence : 18 sur 24). */
+export const BAND_H = 24
+const BAND_RECT_H = 18
+// Gras 13 px : estimation large, pour ne jamais chevaucher l'action.
+const BAND_CHAR_W = 7.8
+const BAND_FONT = `font-size="13" font-family="-apple-system,BlinkMacSystemFont,sans-serif" dominant-baseline="central"`
 
-/** Sous-ligne d'un agent : bande arrondie teintée, point, nom en gras, (modèle), action, durée à droite. */
-export const agentBandSvg = (o: AgentBandOptions): string => {
-  const W = Math.max(120, Math.round(o.width))
+/** Largeur (px) réservée avant la bande : icône de robot et numéro, sous le début de la barre du groupe. */
+const BAND_LEAD = 48
+const ROBOT_COLOR = '#9a9a9a'
+
+/** Icône de robot au trait (14 × 13), comme l'exemple : tête arrondie, antenne, deux yeux, bouche. */
+const robotIcon = (x: number, y: number): string =>
+  `<g transform="translate(${x},${y})" fill="none" stroke="${ROBOT_COLOR}" stroke-width="1.3" stroke-linecap="round">` +
+  `<rect x="1" y="4" width="12" height="9" rx="2.2"/><line x1="7" y1="1.8" x2="7" y2="4"/>` +
+  `<circle cx="7" cy="1.3" r="1" fill="${ROBOT_COLOR}" stroke="none"/>` +
+  `<circle cx="4.6" cy="7.8" r="1.1" fill="${ROBOT_COLOR}" stroke="none"/><circle cx="9.4" cy="7.8" r="1.1" fill="${ROBOT_COLOR}" stroke="none"/>` +
+  `<line x1="4.8" y1="10.8" x2="9.2" y2="10.8"/></g>`
+
+/**
+ * Sous-ligne d'un agent, de la largeur de la barre du groupe : icône de robot et numéro, puis la bande
+ * arrondie teintée (point, nom en gras, (modèle), action en violet, durée à droite).
+ */
+export const agentBandSvg = (o: AgentBandOptions & { index?: number }): string => {
+  const full = Math.max(120, Math.round(o.width))
+  const lead = o.index === undefined ? 0 : BAND_LEAD
+  const W = full - lead
   const color = FILL[o.status]
   const right = `${o.action ? `${o.action}   ` : ''}${o.time}`
   // Place restante pour « nom (modèle) », en caractères, coupée par « … ».
-  const room = Math.max(4, Math.floor((W - 34 - right.length * BAND_CHAR_W) / BAND_CHAR_W))
+  const room = Math.max(4, Math.floor((W - 30 - right.length * BAND_CHAR_W) / BAND_CHAR_W))
   const name = o.name.length > room ? `${o.name.slice(0, room - 1)}…` : o.name
   const model = name.length + 3 >= room ? '' : clipChars(`(${o.model})`, room - name.length - 1)
   const y = BAND_H / 2
+  const top = (BAND_H - BAND_RECT_H) / 2
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${BAND_H}" viewBox="0 0 ${W} ${BAND_H}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${full}" height="${BAND_H}" viewBox="0 0 ${full} ${BAND_H}">` +
     `<title>${escapeXml(`${o.name} (${o.model}) · ${o.time}`)}</title>` +
-    `<rect width="${W}" height="${BAND_H}" rx="${BAND_H / 2}" fill="${color}" fill-opacity="0.2"/>` +
+    (o.index === undefined
+      ? ''
+      : robotIcon(2, (BAND_H - 13) / 2) +
+        `<text x="22" y="${y}" fill="${ROBOT_COLOR}" ${BAND_FONT}>${o.index}</text>`) +
+    `<g transform="translate(${lead},0)">` +
+    `<rect y="${top}" width="${W}" height="${BAND_RECT_H}" rx="${BAND_RECT_H / 2}" fill="${color}" fill-opacity="0.2"/>` +
     // En cours : léger grain sur la moitié droite, comme les bandes de l'exemple.
     (o.status === 'running'
       ? `<defs><pattern id="bg-${W}" width="${GRAIN_TILE}" height="${GRAIN_TILE}" patternUnits="userSpaceOnUse">${grainTile(color)}</pattern>` +
         `<linearGradient id="bf-${W}" x1="0" x2="1"><stop offset=".35" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".6"/></linearGradient>` +
-        `<mask id="bm-${W}"><rect width="${W}" height="${BAND_H}" rx="${BAND_H / 2}" fill="url(#bf-${W})"/></mask></defs>` +
+        `<mask id="bm-${W}"><rect y="${top}" width="${W}" height="${BAND_RECT_H}" rx="${BAND_RECT_H / 2}" fill="url(#bf-${W})"/></mask></defs>` +
         `<rect width="${W}" height="${BAND_H}" fill="url(#bg-${W})" mask="url(#bm-${W})"/>`
       : '') +
-    `<circle cx="14" cy="${y}" r="3.5" fill="${color}"/>` +
-    `<text x="26" y="${y}" fill="#fff" ${BAND_FONT}><tspan font-weight="600">${escapeXml(name)}</tspan>` +
-    (model ? `<tspan fill="#fff" fill-opacity=".55"> ${escapeXml(model)}</tspan>` : '') +
+    `<circle cx="11" cy="${y}" r="3.4" fill="${color}"/>` +
+    `<text x="23" y="${y}" fill="#fff" ${BAND_FONT}><tspan font-weight="600" dominant-baseline="central">${escapeXml(name)}</tspan>` +
+    (model ? `<tspan fill="#fff" fill-opacity=".55" dominant-baseline="central"> ${escapeXml(model)}</tspan>` : '') +
     `</text>` +
     (o.action
-      ? `<text x="${W - 14 - (o.time.length + 3) * CHAR_W}" y="${y}" fill="${FILL.running}" text-anchor="end" ${BAND_FONT}>${escapeXml(o.action)}</text>`
+      ? `<text x="${W - 12 - (o.time.length + 3) * BAND_CHAR_W}" y="${y}" fill="#A08BFA" text-anchor="end" ${BAND_FONT}>${escapeXml(o.action)}</text>`
       : '') +
-    `<text x="${W - 14}" y="${y}" fill="#fff" fill-opacity=".75" text-anchor="end" ${BAND_FONT}>${escapeXml(o.time)}</text>` +
-    `</svg>`
+    `<text x="${W - 12}" y="${y}" fill="#fff" fill-opacity=".75" text-anchor="end" ${BAND_FONT}>${escapeXml(o.time)}</text>` +
+    `</g></svg>`
   )
 }
 
@@ -143,14 +173,13 @@ const clipChars = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.m
 /** Barre complète : `<svg ... width="W" height="24">…</svg>`, dessinée à sa taille réelle. */
 export const barSvg = (o: BarOptions): string => {
   const VIEW_W = Math.max(120, Math.round(o.width ?? DEFAULT_W))
-  const ANIMATIONS = animations(VIEW_W)
   const live = o.status === 'running'
   const color = FILL[o.status]
   const ratio = o.ratio === undefined ? fillRatio(o.status, o.elapsedMs) : Math.max(0, Math.min(1, o.ratio))
   const pillW = Math.min(VIEW_W, Math.max(PILL_MIN_W, Math.round(PILL_PAD + o.label.length * CHAR_W)))
-  // Le remplissage couvre au moins la pastille, pour qu'elle reste posée sur le grain.
-  const fillW = Math.max(pillW, Math.round(VIEW_W * ratio))
-  const pillX = Math.max(0, Math.min(VIEW_W - pillW, fillW - pillW))
+  // Pastille centrée sur la progression (bornée à la barre) ; le grain s'arrête sous son milieu.
+  const pillX = Math.max(0, Math.min(VIEW_W - pillW, Math.round(VIEW_W * ratio - pillW / 2)))
+  const fillW = Math.round(pillX + pillW / 2)
   const pillY = (VIEW_H - PILL_H) / 2
   // Ids propres à chaque barre : si l'app insère plusieurs SVG dans la même page, des ids communs
   // feraient prendre à toutes les barres le masque (donc la largeur) de la première.
@@ -167,22 +196,20 @@ export const barSvg = (o: BarOptions): string => {
     `<pattern id="dots-${id}" width="${GRAIN_TILE}" height="${GRAIN_TILE}" patternUnits="userSpaceOnUse">` +
     grainTile(color) +
     `</pattern>` +
-    `<linearGradient id="ramp-${id}" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/>` +
-    `<stop offset="1" stop-color="#fff" stop-opacity="1"/></linearGradient>` +
+    // Vidéo : presque noir à gauche (blocs épars), grille dense et vive juste avant la pastille.
+    `<linearGradient id="ramp-${id}" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/>` +
+    `<stop offset=".6" stop-color="#fff" stop-opacity=".4"/><stop offset="1" stop-color="#fff" stop-opacity="1"/></linearGradient>` +
     `<mask id="fade-${id}"><rect width="${fillW}" height="${VIEW_H}" fill="url(#ramp-${id})"/></mask>` +
-    `<linearGradient id="shine-${id}" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/>` +
-    `<stop offset=".5" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>` +
     `<clipPath id="fill-${id}"><rect width="${fillW}" height="${VIEW_H}" rx="${RADIUS}"/></clipPath>` +
     `</defs>` +
     `<rect width="${VIEW_W}" height="${VIEW_H}" rx="${RADIUS}" fill="#8a8a8a" fill-opacity="0.16"/>` +
     `<g clip-path="url(#fill-${id})">` +
-    `<rect width="${fillW}" height="${VIEW_H}" fill="${color}" fill-opacity="0.16"/>` +
-    (live ? grain('g1', 0.9) + grain('g2', 0.45) : grain('', 0.8)) +
-    sparkles(fillW, live) +
-    (live ? `<rect class="sw" width="120" height="${VIEW_H}" fill="url(#shine-${id})"/>` : '') +
+    `<rect width="${fillW}" height="${VIEW_H}" fill="${color}" fill-opacity="0.08"/>` +
+    (live ? grain('g1', 1) + grain('g2', 0.5) : grain('', 1)) +
+    sparkles(pillX, live) +
     `</g>` +
     `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${PILL_H}" rx="${PILL_H / 2}" fill="${color}"/>` +
-    `<text x="${pillX + pillW / 2}" y="${VIEW_H / 2}" fill="#fff" font-size="12" font-family="-apple-system,BlinkMacSystemFont,sans-serif" ` +
+    `<text x="${pillX + pillW / 2}" y="${VIEW_H / 2}" fill="${PILL_TEXT[o.status]}" font-size="14" font-family="-apple-system,BlinkMacSystemFont,sans-serif" ` +
     `font-weight="600" text-anchor="middle" dominant-baseline="central">${escapeXml(o.label)}</text>` +
     `</svg>`
   )

@@ -191,7 +191,8 @@ test('viewport étroit (40) et très large (300) : pas d’erreur, largeur SVG b
     for (const surface of SURFACES) {
       const ui = await mountBand($, surface, columns)
       expect(await ui.find({ key: 'tools' })).toBeDefined()
-      const sources = await svgSources(ui)
+      // Les séparateurs (une ligne de 1 px, hauteur 17) suivent la largeur de la carte : hors de cette borne.
+      const sources = (await svgSources(ui)).filter(s => !s.includes(' height="17"'))
       if (surface === 'terminal') expect(sources).toHaveLength(0)
       else {
         expect(sources.length).toBeGreaterThan(0)

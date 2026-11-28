@@ -12,7 +12,7 @@
 import type { RenderElement } from 'claude-code'
 
 import type { FeatureKey, TurnRow } from '../types'
-import { BAR_HEIGHT, agentBandSvg, barSvg } from './deck-svg'
+import { BAND_H, BAR_HEIGHT, agentBandSvg, barSvg } from './deck-svg'
 import {
   COL,
   actionLabel,
@@ -21,6 +21,7 @@ import {
   VISIBLE_ROWS,
   clip,
   fmtDur,
+  fmtAgo,
   fmtRemaining,
   fmtTokFr,
   gaugeColor,
@@ -241,17 +242,29 @@ const filRow = (t: T, d: Data, act: Actions, r: TurnRow, columns: number, isTerm
     <Box key={scope} gap={1} alignItems="center" hover={{ scope }}>
       <Box width={TITLE_WIDTH} flexShrink={0} gap={1}>
         <Text color={glyph.color}>{glyph.char}</Text>
-        <Text bold wrap="truncate">{r.title}</Text>
+        <Text wrap="truncate">{r.title}</Text>
         <Text dimColor wrap="truncate">{`· ${r.sub}`}</Text>
       </Box>
       {filBar(t, d, r, columns, isTerminal)}
-      <Text dimColor>{PERCENT[r.status]}</Text>
+      {percentCell(t, PERCENT[r.status])}
       <Box display="none" hover={{ scope, display: 'flex' }}>
         <Text dimColor>{`⏱ ${fmtDur((r.end ?? d.now) - r.start)}`}</Text>
       </Box>
       <Button key={`x-${r.id}`} plain onPress={() => void act.dismissRows([r.id])}>
         ✕
       </Button>
+    </Box>
+  )
+}
+
+/** Pourcentage aligné à droite dans une colonne fixe, puis l'air avant ✕ (comme la référence). */
+const percentCell = (t: T, text: string): RenderElement => {
+  const { Box, Text } = t
+  return (
+    <Box width={9} flexShrink={0}>
+      <Box width={5} justifyContent="flex-end">
+        <Text dimColor>{text}</Text>
+      </Box>
     </Box>
   )
 }
@@ -266,7 +279,7 @@ const MAX_AGENT_LINES = 4
 const agentLine = (t: T, d: Data, a: TurnRow, i: number, columns: number, isTerminal: boolean): RenderElement => {
   const { Box, Text } = t
   const glyph = GLYPH[a.status]
-  const tint = a.status === 'running' ? '#7F77DD26' : a.status === 'done' ? '#1D9E7526' : '#E24B4A26'
+  const tint = a.status === 'running' ? '#8B6CF633' : a.status === 'done' ? '#2FB45E33' : '#E24B4A33'
   // Enfants JSX directs (pas de tableau) : un Text ne porte pas de clé.
   const textBand = (
     <Box flexGrow={1} gap={1} paddingX={isTerminal ? 0 : 1} backgroundColor={isTerminal ? undefined : tint}>
@@ -279,22 +292,28 @@ const agentLine = (t: T, d: Data, a: TurnRow, i: number, columns: number, isTerm
     </Box>
   )
 
-  // Bureau : bande SVG arrondie, de la même largeur que les barres et alignée sous elles (comme l'exemple).
-  const band =
-    (!isTerminal && agentBand(t, d, a, columns)) ||
-textBand
+  // Bureau : un SVG de la largeur de la barre, sous elle : robot + numéro, puis la bande arrondie.
+  const svg = isTerminal ? null : agentBand(t, d, a, i, columns)
+  if (svg) {
+    return (
+      <Box key={`row-${a.id}`} gap={1} alignItems="center">
+        <Box width={TITLE_WIDTH} flexShrink={0} />
+        {svg}
+      </Box>
+    )
+  }
 
   return (
     <Box key={`row-${a.id}`} gap={1} alignItems="center">
       <Box width={TITLE_WIDTH} flexShrink={0} justifyContent="flex-end">
         <Text dimColor>{`▣ ${i + 1}`}</Text>
       </Box>
-      {band}
+      {textBand}
     </Box>
   )
 }
 
-const agentBand = (t: T, d: Data, a: TurnRow, columns: number): RenderElement | null => {
+const agentBand = (t: T, d: Data, a: TurnRow, i: number, columns: number): RenderElement | null => {
   if (!('Svg' in t)) return null
   const { Svg } = t
   const time = fmtDur((a.end ?? d.now) - a.start)
@@ -302,14 +321,14 @@ const agentBand = (t: T, d: Data, a: TurnRow, columns: number): RenderElement | 
     status: a.status,
     name: a.title,
     model: a.sub,
-    // Seulement un vrai outil (« Lecture ») : le libellé générique « Sous-agent » mangeait la place du modèle.
-    action: a.status === 'running' && a.action && a.action !== 'Agent' ? actionLabel(a.action) : undefined,
+    // Nom brut de l'outil (« Read »), comme l'exemple ; seulement un vrai outil : le libellé générique « Sous-agent » mangeait la place du modèle.
+    action: a.status === 'running' && a.action && a.action !== 'Agent' ? a.action : undefined,
     time,
     width: barPx(columns),
+    index: i + 1,
   })
-  return <Svg source={source} alt={`${a.title} (${a.sub}) · ${time}`} width={barPx(columns)} height={BAND_HEIGHT} />
+  return <Svg source={source} alt={`Agent ${i + 1} : ${a.title} (${a.sub}) · ${time}`} width={barPx(columns)} height={BAND_H} />
 }
-const BAND_HEIGHT = 22
 
 /**
  * Ligne de groupe « Agents » : une barre dont la pastille dit « 2 en cours » (ou « 3 terminés »),
@@ -331,10 +350,10 @@ const agentsGroup = (t: T, d: Data, act: Actions, agents: TurnRow[], columns: nu
     <Box key="row-agents" gap={1} alignItems="center">
       <Box width={TITLE_WIDTH} flexShrink={0} gap={1}>
         <Text color={glyph.color}>{glyph.char}</Text>
-        <Text bold>Agents</Text>
+        <Text>Agents</Text>
       </Box>
       {svg ? <Box flexGrow={1}>{svg}</Box> : filBar(t, d, head, columns, true)}
-      <Text dimColor>{pct}</Text>
+      {percentCell(t, pct)}
       <Button key="x-agents" plain onPress={() => void act.dismissRows(agents.map(a => a.id))}>
         ✕
       </Button>
@@ -398,10 +417,33 @@ export const filRows = (t: T, d: Data, act: Actions, columns: number, isTerminal
   const nested = [...(agentsLive ? [] : agentRows), ...finished.map(r => filRow(t, d, act, r, columns, isTerminal))]
   const hasNest = finished.length > 0 || (!agentsLive && agents.length > 0)
 
+  const sections: RenderElement[][] = [
+    ...live.map(r => [filRow(t, d, act, r, columns, isTerminal)]),
+    ...(agentsLive ? [agentRows] : []),
+    ...(hasNest ? [doneNest(t, d, act, finished, agentsLive ? [] : agents.map(a => a.id), nested)] : []),
+  ]
+  return sections.flatMap((s, i) => (i === 0 ? s : [...separator(t, columns, isTerminal, i), ...s]))
+}
+
+/** Hauteur (px) du séparateur : la ligne de 1 px au milieu donne l'air entre les groupes, comme l'exemple. */
+const SEP_H = 17
+
+/**
+ * Fine ligne entre deux groupes du FIL (bureau seulement : le moteur n'a pas de bordure d'un seul côté).
+ * Dessinée plus large que la carte et coupée par la Box, pour aller d'un bord à l'autre.
+ */
+const separator = (t: T, columns: number, isTerminal: boolean, i: number): RenderElement[] => {
+  if (isTerminal || !('Svg' in t)) return []
+  const { Box, Svg } = t
+  // Largeur d'une ligne : titre + barre + pourcentage et ✕, suit la largeur des barres.
+  const w = Math.round((TITLE_WIDTH + ROW_REST_CELLS) * CELL_PX) + barPx(columns)
+  const source =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${SEP_H}" viewBox="0 0 ${w} ${SEP_H}">` +
+    `<rect y="${(SEP_H - 1) / 2}" width="${w}" height="1" fill="#8a8a8a" fill-opacity=".22"/></svg>`
   return [
-    ...live.map(r => filRow(t, d, act, r, columns, isTerminal)),
-    ...(agentsLive ? agentRows : []),
-    ...(hasNest ? doneNest(t, d, act, finished, agentsLive ? [] : agents.map(a => a.id), nested) : []),
+    <Box key={`sep-${i}`} overflow="hidden">
+      <Svg source={source} alt="" width={w} height={SEP_H} />
+    </Box>,
   ]
 }
 
@@ -439,23 +481,32 @@ const jaugeParts = (d: Data) => {
     week: week
       ? `7 j ${Math.round(week.pct)} %${week.resetsAt ? ` (${fmtWeekReset(week.resetsAt, d.now)})` : ''}`
       : undefined,
-    cost: `≈ ${frNumber(d.cost)} $ (estimation)`,
+    cost: `≈ ${frNumber(d.cost)} $ (prix API)`,
+    cache: d.exchange?.cachePct === undefined ? undefined : `cache lu ${d.exchange.cachePct} %`,
+    last: d.exchange?.at === undefined ? undefined : `dernier échange ${fmtAgo(d.now - d.exchange.at)}`,
   }
 }
 
-/** Ligne d'usage, UNE seule ligne : contexte coloré · 5 h · 7 j · coût en gris ; la fin est coupée si la place manque. */
+/**
+ * Ligne d'usage, comme la vidéo de référence : contexte coloré · 5 h · 7 j · coût et cache lu en gris
+ * (la fin est coupée si la place manque), puis « · dernier échange il y a 1 s » en gris dessous.
+ */
 export const jaugeRow = (t: T, d: Data): RenderElement => {
   const { Box, Text } = t
   const p = jaugeParts(d)
   const rest = [p.five, p.week].filter(Boolean).map(x => ` · ${x}`).join('')
+  const grey = [p.cost, p.cache].filter(Boolean).map(x => ` · ${x}`).join('')
 
   return (
-    <Box key="jauge" flexDirection="row">
-      <Text color={gaugeColor(p.pct)} wrap="truncate">
-        {p.ctx}
-      </Text>
-      <Text wrap="truncate">{rest}</Text>
-      <Text dimColor wrap="truncate">{` · ${p.cost}`}</Text>
+    <Box key="jauge" flexDirection="column">
+      <Box flexDirection="row">
+        <Text color={gaugeColor(p.pct)} wrap="truncate">
+          {p.ctx}
+        </Text>
+        <Text wrap="truncate">{rest}</Text>
+        <Text dimColor wrap="truncate">{grey}</Text>
+      </Box>
+      {p.last && <Text dimColor wrap="truncate">{` · ${p.last}`}</Text>}
     </Box>
   )
 }
@@ -466,7 +517,7 @@ export const jaugeRow = (t: T, d: Data): RenderElement => {
  */
 export const jaugeText = (d: Data): string => {
   const p = jaugeParts(d)
-  return [p.ctx, p.five, p.week, p.cost].filter(Boolean).join(' · ')
+  return [p.ctx, p.five, p.week, p.cost, p.cache, p.last].filter(Boolean).join(' · ')
 }
 
 // ---- Barre d'outils et roue dentée ----------------------------------------------
@@ -517,6 +568,16 @@ export const chipsRow = (t: T, d: Data, act: Actions): RenderElement => {
             {label}
           </Button>
         ),
+      )}
+      {/* Pilote : propre à la session (pas un réglage mémorisé), d'où un bouton à part. */}
+      {d.pilote.isOn ? (
+        <Button key="chip-pilote" variant="primary" onPress={() => void act.togglePilote()}>
+          Pilote
+        </Button>
+      ) : (
+        <Button key="chip-pilote" plain dimColor onPress={() => void act.togglePilote()}>
+          Pilote
+        </Button>
       )}
       <Button key="chip-gear" plain onPress={() => void act.toggleGear()}>
         ⚙

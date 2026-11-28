@@ -10,12 +10,31 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Cap, Ctx, Deck, FeatureKey, Features, Limit, ProjectView, Rec, Relay, Req, Sample, Status, TurnRow, UiState } from '../types'
+import type { Cap, Ctx, Deck, Exchange, FeatureKey, Features, Limit, Pilote, ProjectView, Rec, Relay, Req, Sample, Status, TurnRow, UiState } from '../types'
+import {
+  CONTINUE_DELAY_MS,
+  LAUNCH_OPTIONS,
+  PILOTE_OFF,
+  PILOTE_TOOL,
+  PILOTE_TOOL_FULL,
+  TOOL_DESCRIPTION,
+  TOOL_SCHEMA,
+  applyLaunch,
+  applyReport,
+  ciStatus,
+  classify,
+  continueMessage,
+  isAutonomous,
+  onTurnEnd,
+  CADRAGE_RULE,
+} from './pilote-lib'
+import type { Report } from './pilote-lib'
 import {
   DEFAULT_FEATURES,
   FLASH_MS,
   RELAY_MAX,
   RELAY_MIN,
+  cacheReadPct,
   handoffPrompt,
   improvePrompt,
   pruneRows,
@@ -54,6 +73,7 @@ const historyAtom = atom({ plugin: 'orchestre', key: 'history' } as const, [] as
 const limitsAtom = atom({ plugin: 'orchestre', key: 'limits' } as const, [] as Limit[], { shape: 'orchestre-1' })
 const costAtom = atom({ plugin: 'orchestre', key: 'cost' } as const, 0, { shape: 'orchestre-1' })
 const ctxAtom = atom({ plugin: 'orchestre', key: 'ctx' } as const, { window: 0 } as Ctx, { shape: 'orchestre-1' })
+const exchangeAtom = atom({ plugin: 'orchestre', key: 'exchange' } as const, {} as Exchange, { shape: 'orchestre-1' })
 const nowAtom = atom({ plugin: 'orchestre', key: 'now' } as const, 0, { shape: 'orchestre-1' })
 const blinkAtom = atom({ plugin: 'orchestre', key: 'blink' } as const, false, { shape: 'orchestre-1' })
 const projectAtom = atom({ plugin: 'orchestre', key: 'project' } as const, { text: '', mtime: 0 } as ProjectView, { shape: 'orchestre-1' })
@@ -79,6 +99,8 @@ const deckAtom = atom(
   { shape: 'orchestre-1' },
 )
 const phaseAtom = atom({ plugin: 'orchestre', key: 'phase' } as const, 0, { shape: 'orchestre-1' })
+// Pilote automatique : propre à la session, jamais écrit dans $.store.
+const piloteAtom = atom({ plugin: 'orchestre', key: 'pilote' } as const, { ...PILOTE_OFF } as Pilote, { shape: 'orchestre-1' })
 
 /** Lit tous les atomes d'un coup : c'est l'unique entrée du dessin. */
 async function load($: EngineInterface): Promise<Data> {
@@ -96,11 +118,13 @@ async function load($: EngineInterface): Promise<Data> {
     limits: await read($, limitsAtom),
     cost: await read($, costAtom),
     ctx: await read($, ctxAtom),
+    exchange: await read($, exchangeAtom),
     now: await read($, nowAtom),
     ui: await read($, uiAtom),
     project: await read($, projectAtom),
     blink: await read($, blinkAtom),
     session,
+    pilote: await read($, piloteAtom),
   }
 }
 
@@ -141,6 +165,8 @@ let otherText = '' // champ « Autre » de la carte CAP
 let currentTurnId = '' // tour de la boucle principale en cours
 let relayAwaiting: string | undefined // fichier de relais attendu à la fin du tour
 let autoFired = false // le relais automatique a déjà été lancé
+let hasReportedThisTurn = false // le modèle a appelé l'outil pilote pendant ce tour
+const PILOTE_COMMAND = 'pilote'
 
 const ding = ($: Dollar, name: 'ok' | 'fail' | 'ask' | 'alert' | 'done') =>
   $.audio.play({ asset: `sounds/${name}.wav` }).catch(() => undefined)
@@ -501,6 +527,8 @@ const actions = ($: Dollar): Actions => ({
     const { isGearOpen } = await read($, deckAtom)
     await setDeck($, { isGearOpen: !isGearOpen })
   },
+  togglePilote: () => togglePilote($),
+  pausePilote: () => pausePilote($),
   toggleDone: async () => {
     const { isDoneOpen } = await read($, deckAtom)
     await setDeck($, { isDoneOpen: !isDoneOpen })
@@ -611,9 +639,19 @@ const start = async ($: Dollar) => {
     name: RELAY_COMMAND,
     description: 'Passe le relais : fichier de passation, conversation vidée, reprise pré-remplie',
   })
+  await $.command.register({
+    name: PILOTE_COMMAND,
+    description: 'Pilote automatique : cadrage par questions, puis tests locaux → CI → prod en autonomie',
+  })
   $.clock.every(TICK_MS, () => void refresh($))
   $.clock.every(ANIMATE_MS, () => void animate($))
   void refresh($)
+  // Après les minuteurs : un outil refusé (hôte qui n'en accepte pas) ne doit pas bloquer le reste du mod.
+  try {
+    await $.tool.register({ name: PILOTE_TOOL, description: TOOL_DESCRIPTION, inputSchema: TOOL_SCHEMA, isDeferred: false })
+  } catch (err) {
+    $.ui.log(`orchestre : outil du pilote non enregistré (${String(err)})`, { to: 'debug' })
+  }
 }
 
 const toggleDashboard = async ($: Dollar) => {
@@ -627,6 +665,102 @@ const toggleDashboard = async ($: Dollar) => {
   await update($, uiAtom, u => ({ ...u, isOpen: true }))
   void refresh($)
   return 'Tableau de bord ouvert.'
+}
+
+// ---- pilote ----------------------------------------------------------------------
+
+const setPilote = ($: Dollar, next: Pilote) => update($, piloteAtom, () => next)
+
+/** /pilote ou la pastille : active (phase de cadrage) ou désactive le pilote de cette session. */
+const togglePilote = async ($: Dollar): Promise<string> => {
+  const p = await read($, piloteAtom)
+  const text = p.isOn
+    ? 'Pilote désactivé.'
+    : 'Pilote activé : décrivez la tâche, Claude posera d’abord toutes ses questions de cadrage.'
+  await setPilote($, p.isOn ? { ...PILOTE_OFF } : { ...PILOTE_OFF, isOn: true, note: 'Cadrage : en attente de la tâche.' })
+  $.ui.toast(text)
+  return text
+}
+
+/** Pause ou reprise ; une reprise en autonomie relance Claude sur l'étape en cours. */
+const pausePilote = async ($: Dollar) => {
+  const p = await read($, piloteAtom)
+  if (!p.isOn || p.step === 'fini') return
+  const next: Pilote = p.isPaused
+    ? { ...p, isPaused: false, attempts: 0, idleTurns: 0, note: 'Reprise.' }
+    : { ...p, isPaused: true, note: 'Mis en pause.' }
+  await setPilote($, next)
+  if (isAutonomous(next) && !isTurnRunning) void $.prompt.submit({ text: continueMessage(next) })
+}
+
+/** Feu vert demandé par le MOD (pas par le modèle) : la prod n'est autorisée que par la personne. */
+async function askLaunch($: Dollar, plan: string): Promise<string | undefined> {
+  try {
+    return await $.ui.ask(`Plan prêt :\n${clip(plan, 600)}\n\nLancer l’exécution autonome (tests locaux → CI → prod) ?`, {
+      options: [...LAUNCH_OPTIONS],
+      header: 'Pilote',
+    })
+  } catch (err) {
+    $.ui.log(`orchestre : feu vert du pilote non obtenu (${String(err)})`, { to: 'debug' })
+    return undefined
+  }
+}
+
+/** L'outil `pilote` : fin du cadrage (feu vert) ou rapport d'étape (CI vérifiée par le mod). */
+const servePilote = async ($: Dollar, input: Record<string, unknown>): Promise<string> => {
+  hasReportedThisTurn = true
+  const p = await read($, piloteAtom)
+  if (!p.isOn) return 'Pilote inactif : continue normalement.'
+  if (input.action === 'cadrage_fini') {
+    if (p.step !== 'cadrage') return 'Le cadrage est déjà terminé : continue l’exécution.'
+    const out = applyLaunch(p, await askLaunch($, String(input.resume ?? '')))
+    await setPilote($, out.next)
+    return out.text
+  }
+  const report: Report = {
+    etape: input.etape as Report['etape'],
+    statut: input.statut === 'echec' ? 'echec' : 'ok',
+    resume: typeof input.resume === 'string' ? input.resume : undefined,
+  }
+  const ci = report.etape === 'ci' && report.statut === 'ok' ? await ciStatus($) : undefined
+  const out = applyReport(p, report, ci)
+  await setPilote($, out.next)
+  if (out.next.step === 'fini' && p.step !== 'fini') ding($, 'done')
+  if (out.next.isPaused && !p.isPaused) ding($, 'alert')
+  return out.text
+}
+
+/**
+ * Garde du pilote en autonomie : plus de question (AskUserQuestion refusée, appels sensibles passés sans
+ * demander), SAUF les commandes destructrices (refusées) et les déploiements (seulement à l'étape prod,
+ * prod autorisée au cadrage et CI constatée verte par le mod). Retourne `skip` pour sauter la question.
+ */
+const piloteGate = async ($: Dollar, tool: string, input: Record<string, unknown>): Promise<{ deny: string } | 'skip' | undefined> => {
+  const p = await read($, piloteAtom)
+  if (!isAutonomous(p)) return undefined
+  if (tool === 'AskUserQuestion') return { deny: 'Pilote autonome : pas de question. Décide selon les réponses du cadrage.' }
+  const command = tool === 'Bash' ? String(input.command ?? '') : ''
+  const kind = classify(command)
+  if (kind === 'destructive') return { deny: 'Pilote autonome : commande destructrice refusée. Trouve une autre voie.' }
+  if (kind === 'deploy') {
+    if (p.step !== 'prod' || !p.isProdAllowed) {
+      return { deny: `Pilote : déploiement refusé à l’étape « ${p.step} »${p.isProdAllowed ? '' : ' (prod non autorisée au cadrage)'}.` }
+    }
+    const ci = await ciStatus($)
+    if (!ci.ok) return { deny: `Pilote : déploiement refusé, ${ci.detail}.` }
+  }
+  return 'skip'
+}
+
+/** Fin d'un tour : en autonomie, relance Claude sur l'étape en cours, ou met le pilote en pause. */
+const continuePilote = async ($: Dollar, isAnswer: boolean): Promise<boolean> => {
+  const p = await read($, piloteAtom)
+  if (!p.isOn) return false
+  const { next, shouldContinue } = onTurnEnd(p, isAnswer, hasReportedThisTurn)
+  if (next !== p) await setPilote($, next)
+  if (next.isPaused && !p.isPaused) $.ui.toast(`Pilote en pause : ${next.note ?? ''}`)
+  if (shouldContinue) $.clock.after(CONTINUE_DELAY_MS, () => void $.prompt.submit({ text: continueMessage(next) }))
+  return isAutonomous(p) || p.step === 'cadrage'
 }
 
 /**
@@ -672,6 +806,21 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'orchestre' }, async $ => ({ text: await toggleDashboard($) }))
 
+  // `/pilote` bascule ; `/pilote <tâche>` active le pilote puis envoie la tâche (cadrage joint au message).
+  on('command.run', { command: PILOTE_COMMAND }, async ($, e) => {
+    const task = (e.args ?? '').trim()
+    if (!task) return { text: await togglePilote($) }
+    const p = await read($, piloteAtom)
+    if (!p.isOn) await togglePilote($)
+    $.clock.after(FINISH_DELAY_MS, () => void $.prompt.submit({ text: task }))
+    return { text: 'Pilote activé : la tâche part en cadrage.' }
+  })
+
+  // L'outil du pilote : répondu ici, sans permission à demander (il ne touche que l'état du mod).
+  on('tool.call', { tool: PILOTE_TOOL_FULL }, async ($, e) => ({
+    result: await servePilote($, e as unknown as Record<string, unknown>),
+  }))
+
   on('command.run', { command: RELAY_COMMAND }, async $ => {
     await startRelay($)
 
@@ -684,6 +833,7 @@ export const register: Register = (on, options) => {
     try {
       const at = await $.clock.now()
       isTurnRunning = true
+      hasReportedThisTurn = false
       toolsThisTurn = []
       currentTurnId = e.turnId
       const row: TurnRow = {
@@ -707,11 +857,14 @@ export const register: Register = (on, options) => {
     if (e.agentId !== undefined) return next(e)
     try {
       isTurnRunning = false
+      const endedAt = await $.clock.now()
+      await update($, exchangeAtom, x => ({ cachePct: cacheReadPct(e.usage) ?? x.cachePct, at: endedAt }))
       await finishTurn($, `turn:${e.turnId}`, e.reason === 'answer' ? 'done' : 'failed')
+      const isPiloting = await continuePilote($, e.reason === 'answer')
       if (relayAwaiting) {
         // Le tour d'écriture du relais vient de finir : la suite se joue hors de ce hook.
         $.clock.after(FINISH_DELAY_MS, () => void finishRelay($))
-      } else {
+      } else if (!isPiloting) {
         await proposeNextSteps($)
       }
     } catch (err) {
@@ -724,6 +877,13 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     lastPrompt = e.text
     await setCap($, { isHidden: true })
+    // Pilote en cadrage : la consigne accompagne le premier message (une section du prompt système
+    // ne changerait qu'au fil suivant). Les consignes d'autonomie arrivent par les réponses de l'outil.
+    const p = await read($, piloteAtom)
+    if (p.isOn && p.step === 'cadrage' && !p.isBriefed && !p.isPaused) {
+      await setPilote($, { ...p, isBriefed: true, note: 'Cadrage : questions en cours.' })
+      return next({ ...e, text: `${e.text}\n\n${CADRAGE_RULE}` })
+    }
 
     return next(e)
   })
@@ -756,8 +916,11 @@ export const register: Register = (on, options) => {
       agentTools.set(e.agentId, e.tool)
     }
     const input = e as unknown as Record<string, unknown>
-    // AskUserQuestion n'est pas interceptée : le dialogue natif s'affiche directement.
-    const out = await gate($, e.tool_use_id, e.tool, e.agentId, input)
+    // Pilote en autonomie : refus ou passage sans question ; sinon la garde habituelle.
+    const pilot = await piloteGate($, e.tool, input)
+    if (pilot && pilot !== 'skip') return pilot
+    // AskUserQuestion n'est pas interceptée (hors pilote) : le dialogue natif s'affiche directement.
+    const out = pilot === 'skip' ? undefined : await gate($, e.tool_use_id, e.tool, e.agentId, input)
     if (out) return out
     const ran = await next(e)
     void refresh($)

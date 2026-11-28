@@ -61,6 +61,27 @@ export type Cap = { suggestions: string[]; isHidden: boolean }
 
 export type Relay = { status: 'idle' | 'writing' | 'error'; file?: string; message?: string }
 
+/** Étapes du pilote : cadrage (questions), puis exécution autonome, l'une après l'autre. */
+export type PiloteStep = 'cadrage' | 'tests' | 'ci' | 'prod' | 'fini'
+
+/** Pilote automatique, propre à la session (non conservé d'une session à l'autre). */
+export type Pilote = {
+  isOn: boolean
+  step: PiloteStep
+  /** Arrêté après trop d'échecs, un tour interrompu ou à la demande : plus de relance automatique. */
+  isPaused: boolean
+  /** Accord donné au cadrage par la personne (question du mod, pas du modèle). */
+  isProdAllowed: boolean
+  /** Échecs signalés pour l'étape en cours (pause à 3). */
+  attempts: number
+  /** Tours finis d'affilée sans aucun rapport d'étape (pause au-delà de 2). */
+  idleTurns: number
+  /** Dernier message du pilote (vérification CI, raison d'une pause...). */
+  note?: string
+  /** La consigne de cadrage a déjà accompagné un message de la personne. */
+  isBriefed?: boolean
+}
+
 /** État d'affichage du bandeau. */
 export type Deck = {
   isGearOpen: boolean
@@ -75,6 +96,9 @@ export type Deck = {
 
 /** Remplissage de la fenêtre de contexte de la session. */
 export type Ctx = { tokens?: number; window: number; percent?: number }
+
+/** Dernier échange de la session : part de l'entrée servie par le cache (0-100) et heure de fin. */
+export type Exchange = { cachePct?: number; at?: number }
 
 /** Une demande en attente ou tranchée : approbation d'outil ou question. */
 export type Req = {
@@ -122,6 +146,7 @@ declare module 'claude-code' {
       limits: Shaped<Limit[]>
       cost: Shaped<number>
       ctx: Shaped<Ctx>
+      exchange: Shaped<Exchange>
       // ---- ex-cockpit : bandeau au-dessus de la saisie ----
       turns: Shaped<TurnRow[]>
       features: Shaped<Features>
@@ -133,6 +158,8 @@ declare module 'claude-code' {
       ui: Shaped<UiState>
       project: Shaped<ProjectView>
       blink: Shaped<boolean>
+      /** Pilote automatique de la session (cadrage, puis tests locaux → CI → prod en autonomie). */
+      pilote: Shaped<Pilote>
     }
   }
 }

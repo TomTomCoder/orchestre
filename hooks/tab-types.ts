@@ -4,9 +4,11 @@ import type {
   Cap,
   Ctx,
   Deck,
+  Exchange,
   FeatureKey,
   Features,
   Limit,
+  Pilote,
   ProjectView,
   Rec,
   Relay,
@@ -29,6 +31,8 @@ export type Data = {
   limits: Limit[]
   cost: number
   ctx: Ctx
+  /** Cache lu et heure du dernier échange, pour la ligne d'usage. */
+  exchange: Exchange
   now: number
   ui: UiState
   project: ProjectView
@@ -43,6 +47,8 @@ export type Data = {
   phase: number
   /** Session courante (8 premiers caractères) : le groupe « Agents » ne montre que ses sous-agents. */
   session: string
+  /** Pilote automatique de la session. */
+  pilote: Pilote
 }
 
 /** Ce que les boutons déclenchent. Implémenté par `actions($)` dans register.tsx. */
@@ -55,6 +61,10 @@ export type Actions = {
   purge: () => Promise<unknown>
   // ---- bandeau (ex-cockpit) ----
   toggleGear: () => Promise<unknown>
+  /** Active ou désactive le pilote de la session (/pilote). */
+  togglePilote: () => Promise<unknown>
+  /** Met le pilote en pause, ou le relance sur l'étape en cours. */
+  pausePilote: () => Promise<unknown>
   /** Ouvre ou ferme le groupe « Sessions terminées ». */
   toggleDone: () => Promise<unknown>
   toggleFeature: (key: FeatureKey) => Promise<unknown>

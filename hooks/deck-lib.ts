@@ -60,7 +60,7 @@ export const fmtDur = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
   const h = Math.floor(s / 3600)
   const m = Math.floor((s % 3600) / 60)
-  return h > 0 ? `${h}h${String(m).padStart(2, '0')}` : m > 0 ? `${m}m${String(s % 60).padStart(2, '0')}s` : `${s}s`
+  return h > 0 ? `${h}h${String(m).padStart(2, '0')}` : m > 0 ? `${m}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`
 }
 
 /** Temps restant d'une fenêtre, comme l'app : `1 h 03 restantes`, ou `35 min restantes` sous une heure. */
@@ -73,6 +73,20 @@ export const fmtRemaining = (ms: number) => {
 /** `109 k`, `1,0 M` : virgule décimale. */
 export const fmtTokFr = (n: number) =>
   n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace('.', ',')} M` : `${Math.round(n / 1000)} k`
+
+/** Part (0-100) de l'entrée d'un tour servie par le cache ; undefined sans entrée comptée. */
+export const cacheReadPct = (
+  u?: { input_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number },
+): number | undefined => {
+  const total = u ? u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens : 0
+  return u && total > 0 ? Math.round((u.cache_read_input_tokens / total) * 100) : undefined
+}
+
+/** `il y a 1 s`, `il y a 4 min`, `il y a 2 h`. */
+export const fmtAgo = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000))
+  return s < 60 ? `il y a ${s} s` : s < 3600 ? `il y a ${Math.floor(s / 60)} min` : `il y a ${Math.floor(s / 3600)} h`
+}
 
 // ---- FIL : lignes et grain animé ------------------------------------------------
 

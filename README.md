@@ -41,13 +41,20 @@ En haut, au plus **la carte CAP** (si la fonction est active). Dessous, la carte
 
 **STYLO** : bouton « ✎ Améliorer le prompt ». Il réécrit votre texte en sections (Objectif, Contexte, Contraintes, Méthode, Résultat attendu) et remet le résultat dans la saisie. « ↩ Annuler » rétablit votre texte.
 
-**Pastilles du pied de page** : « Cap », « Fil », « Jauge », « Relais » et « Stylo » s'affichent à côté du modèle ; cliquer sur l'une active ou coupe la fonction. **⚙** ouvre, dans le bandeau, la rangée des réglages avancés : relais automatique et seuil (− et +, de 10 % à 90 %, par pas de 5). Vos choix sont mémorisés.
+**PILOTE** : une session en deux temps, activée par session (pastille « Pilote », `/pilote`, ou `/pilote <tâche>` qui active et envoie la tâche ; éteint par défaut).
+- **Cadrage** : à votre premier message, Claude analyse le projet et pose toutes ses questions de décision d'un coup, l'option recommandée en premier. Quand il a tout, il présente son plan et **le mod** (pas le modèle) vous demande le feu vert : « jusqu'en prod si la CI est verte », « sans la prod », ou « continuer le cadrage ».
+- **Autonomie** : plus aucune question (AskUserQuestion refusée, appels sensibles passés sans demander). Claude enchaîne **tests locaux → CI → prod** et signale chaque étape ; le mod le relance tout seul à la fin de chaque tour.
+- **Garde-fous** : l'étape CI n'est validée que si **le mod constate lui-même** (avec `gh run list`) que la CI du commit courant est verte. Un déploiement (`npm run deploy`, `vercel --prod`, `kubectl apply`, migrations…) n'est accepté qu'à l'étape prod, prod autorisée et CI verte revérifiée. Les commandes destructrices (`rm -rf`, `reset --hard`, `DROP`, `push --force`) sont refusées.
+- **Pause** : 3 échecs sur une même étape, un tour interrompu (Échap) ou 3 tours sans rapport mettent le pilote en pause ; « ▶ Reprendre » relance l'étape en cours, ✕ éteint le pilote.
+
+**Pastilles du pied de page** : « Cap », « Fil », « Jauge », « Relais » et « Stylo » s'affichent à côté du modèle ; cliquer sur l'une active ou coupe la fonction (mémorisé). « Pilote » s'y ajoute, mais vaut pour la session seulement. **⚙** ouvre, dans le bandeau, la rangée des réglages avancés : relais automatique et seuil (− et +, de 10 % à 90 %, par pas de 5). Vos choix sont mémorisés.
 
 Il n'y a pas de pastille « Validations » : les appels sensibles restent toujours retenus et validés par la question native.
 
 ## Ce qui coûte des tokens
 
-- **Seulement le relais**, au clic (ou au seuil automatique) : Claude doit rédiger le fichier de passation.
+- **Le relais**, au clic (ou au seuil automatique) : Claude doit rédiger le fichier de passation.
+- **Le pilote** : c'est Claude qui cadre et travaille ; chaque relance automatique est un message de plus.
 - **Tout le reste est gratuit** : panneau, jauge, fil, pistes du CAP, amélioration du prompt, validations sont calculés localement. Envoyer une piste du CAP est un message normal, comme si vous l'aviez tapé.
 
 ## Installation
@@ -103,7 +110,7 @@ Le dessin est dans `hooks/views.tsx` (panneau, ligne d'usage, pastilles), `hooks
 claude plugin test <dossier du mod>
 ```
 
-Tests : `hooks/orchestre.test.tsx` (panneau, validations, persistance), `hooks/deck.test.tsx` (bandeau) et `hooks/edge.test.tsx` (cas limites). Il faut Claude Code 2.1.331 ou plus : une version plus ancienne refuse ce mod.
+Tests : `hooks/orchestre.test.tsx` (panneau, validations, persistance), `hooks/deck.test.tsx` (bandeau), `hooks/edge.test.tsx` (cas limites) et `hooks/pilote.test.tsx` (pilote automatique). Il faut Claude Code 2.1.331 ou plus : une version plus ancienne refuse ce mod.
 
 ## Limites
 

@@ -4,6 +4,7 @@ import type { UiState } from '../types'
 import { C, isFinished } from './lib'
 import { agentsTab, treeTab } from './tabs-agents'
 import { FALLBACK_COLUMNS, capCard, chipsRow, filRows, gearRow, jaugeRow, toolsRow } from './deck-views'
+import { piloteRow } from './pilote-views'
 import { queueTab } from './tabs-queue'
 import { projectTab, usageTab, windowGauge } from './tabs-usage'
 import type { Actions, Data, T } from './tab-types'
@@ -32,15 +33,22 @@ export function band($: Dollar, e: RenderInput, d: Data, act: Actions): RenderEl
   const columns = e.viewport?.columns ?? FALLBACK_COLUMNS
   const showCap = d.features.cap && !d.cap.isHidden && d.cap.suggestions.length > 0
   const top = showCap ? capCard(t, d, act) : null
+  const isTerminal = e.surface === 'terminal'
+  // Bureau : les boutons pleins sont plus hauts qu'une ligne de texte et débordaient sur la ligne du
+  // dessus (« Sessions terminées ») ; une ligne d'air au-dessus et entre les rangées de boutons les sépare.
+  const air = isTerminal ? 0 : 1
 
   return (
     <Box flexDirection="column">
       {top}
       {/* Compacte comme l'exemple : pas d'espace vertical entre les lignes (chaque barre fait 24 px). */}
       <Box key="main" flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
-        {d.features.fil && filRows(t, d, act, columns, e.surface === 'terminal')}
-        {toolsRow(t, d, act)}
-        {d.deck.isGearOpen && gearRow(t, d, act)}
+        {piloteRow(t, d, act)}
+        {d.features.fil && filRows(t, d, act, columns, isTerminal)}
+        <Box key="buttons" flexDirection="column" marginTop={air} gap={air}>
+          {toolsRow(t, d, act)}
+          {d.deck.isGearOpen && gearRow(t, d, act)}
+        </Box>
       </Box>
     </Box>
   )

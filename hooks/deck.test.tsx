@@ -13,11 +13,20 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import type { TurnRow } from '../types'
-import { COL, dots, gaugeColor, improvePrompt, relayFileName, suggestFrom, track } from './deck-lib'
+import { COL, cacheReadPct, dots, fmtAgo, gaugeColor, improvePrompt, relayFileName, suggestFrom, track } from './deck-lib'
 import { agentBandSvg, barSvg } from './deck-svg'
 
 type Dollar = Parameters<TestBody>[0]
 type On = Parameters<TestBody>[1]
+
+test('ligne d’usage : cache lu en % de l’entrée, « dernier échange il y a … »', async () => {
+  expect(cacheReadPct({ input_tokens: 100, cache_read_input_tokens: 830, cache_creation_input_tokens: 70 })).toBe(83)
+  expect(cacheReadPct({ input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })).toBeUndefined()
+  expect(cacheReadPct(undefined)).toBeUndefined()
+  expect(fmtAgo(1200)).toBe('il y a 1 s')
+  expect(fmtAgo(4 * 60_000)).toBe('il y a 4 min')
+  expect(fmtAgo(2 * 3_600_000)).toBe('il y a 2 h')
+})
 
 // ---- décor commun --------------------------------------------------------------
 
@@ -498,12 +507,12 @@ test('groupe terminées : un tour en cours reste hors du groupe, replié', async
   await ui.unmount()
 })
 
-test('agentBandSvg : largeur donnée, hauteur 22, XML échappé, nom coupé, action facultative', () => {
+test('agentBandSvg : largeur donnée, hauteur 24, XML échappé, nom coupé, action facultative', () => {
   const base = { status: 'running' as const, name: 'agent', model: 'sonnet', time: '07s', width: 400 }
   const svg = agentBandSvg({ ...base, action: 'Lecture' })
   expect(svg.startsWith('<svg')).toBe(true)
   expect(svg).toContain('width="400"')
-  expect(svg).toContain('height="22"')
+  expect(svg).toContain('height="24"')
   expect(svg).toContain('Lecture')
   expect(agentBandSvg(base)).not.toContain('Lecture')
   const escaped = agentBandSvg({ ...base, name: '<b>&' })
@@ -511,6 +520,6 @@ test('agentBandSvg : largeur donnée, hauteur 22, XML échappé, nom coupé, act
   expect(escaped).not.toContain('<b>')
   const long = agentBandSvg({ ...base, name: 'x'.repeat(200), width: 200 })
   expect(long).toContain('…')
-  expect(long).toContain('<tspan font-weight="600">xxx')
+  expect(long).toContain('<tspan font-weight="600" dominant-baseline="central">xxx')
   expect(long).not.toContain('x'.repeat(100) + '</tspan>') // le nom affiché est coupé (seul le titre garde le nom complet)
 })
