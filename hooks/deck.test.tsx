@@ -261,7 +261,7 @@ test('sur terminal, le moteur reçoit la jauge en texte (`tail`) sous la saisie'
 
 // ---- 3. FIL -----------------------------------------------------------------------
 
-test('un sous-agent terminé montre « ✓ » et joue le son une seule fois', async ($, on) => {
+test('un sous-agent terminé montre « ✓ » sans jouer de son (sons coupés)', async ($, on) => {
   const world = newWorld({ agents: [agent({})] })
   const { clock, calls } = engine(on, world)
   await start($)
@@ -272,7 +272,7 @@ test('un sous-agent terminé montre « ✓ » et joue le son une seule fois', as
   await ui.press({ key: 'done-nest' }) // les lignes finies sont repliées par défaut
   expect(await ui.find({ key: 'row-abcdef12:a1' })).toBeDefined()
   expect((await ui.find({ key: 'row-agents' }))?.text).toContain('✓')
-  expect(calls.plays).toBe(1)
+  expect(calls.plays).toBe(0)
   await ui.unmount()
 })
 

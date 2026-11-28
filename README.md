@@ -5,7 +5,7 @@ Un mod pour Claude Code qui réunit deux choses :
 - un **panneau `/orchestre`** : le poste de pilotage de vos agents (qui travaille, combien ça consomme, quelles validations attendent) ;
 - un **bandeau** juste au-dessus du champ de saisie (fil d'avancement, pistes de relance, relais, amélioration du prompt, validations), une **ligne d'usage** sous la saisie et des **pastilles** dans le pied de page, à côté du modèle, pour activer ou couper chaque fonction.
 
-Tout l'affichage, les compteurs et les sons sont calculés par le code du mod, sans passer par le modèle.
+Tout l'affichage et les compteurs sont calculés par le code du mod, sans passer par le modèle.
 
 ## Le panneau `/orchestre`
 
@@ -25,7 +25,7 @@ En haut, au plus **la carte CAP** (si la fonction est active). Dessous, la carte
 
 **JAUGE** : une ligne d'usage **sous la boîte de saisie** (contexte avec son pourcentage, limite des 5 heures, usage des 7 jours, coût estimé), au-dessus de la ligne d'aide. Vert jusqu'à 40 %, orange au-delà de 40 %, rouge au-delà de 60 %. Sur le terminal, la ligne d'aide n'accepte qu'un texte gris en fin de ligne : la jauge y est donc un simple texte, sans couleur.
 
-**FIL** : une barre par tour de conversation et par sous-agent, avec l'outil en cours. Sur le bureau, ce sont des **barres SVG animées** (grain pointillé qui scintille, pastille qui balaie, passage au vert à la fin) ; sur le terminal, des barres en texte. À la fin, la barre devient verte, affiche « ✓ » et un petit son retentit. Sur le bureau, la souris sur une ligne affiche le temps écoulé. Les lignes sont conservées d'une session à l'autre (7 jours, 30 au plus) ; « ✕ » retire une ligne.
+**FIL** : une barre par tour de conversation et par sous-agent, avec l'outil en cours. Sur le bureau, ce sont des **barres SVG animées** (grain pointillé qui scintille, pastille qui balaie, passage au vert à la fin) ; sur le terminal, des barres en texte. À la fin, la barre devient verte, affiche « ✓ ». Sur le bureau, la souris sur une ligne affiche le temps écoulé. Les lignes sont conservées d'une session à l'autre (7 jours, 30 au plus) ; « ✕ » retire une ligne.
 
 **CAP** : après chaque réponse, une carte « Et maintenant, on fait quoi ? » propose 3 pistes.
 - Cliquer sur une piste, ou taper **1**, **2** ou **3**, l'envoie à Claude tout de suite.
@@ -122,7 +122,7 @@ Tests : `hooks/orchestre.test.tsx` (panneau, validations, persistance), `hooks/d
 - **Questions des agents** (`AskUserQuestion`) : non interceptées, le dialogue natif s'affiche directement.
 - **Annulation** : via `TaskStop`, seulement pour les agents de la session courante ; le moteur peut refuser d'arrêter un agent au premier plan (toast).
 - **Persistance** : le stockage appartient au mod, pas au projet : agents terminés, décisions et lignes du FIL de tous les projets se retrouvent ensemble, avec leur session d'origine. Rien de secret n'y est écrit.
-- **Sons** : lus par `afplay` sur macOS ; silencieux sous Linux et Windows (les toasts restent).
+- **Sons** : coupés depuis la 0.2.2 ; pour les rétablir, remettre `$.audio.play` dans `ding` (`hooks/register.tsx`).
 - **État du projet** : cherché à la racine de la session, pas forcément à la racine git ; relu toutes les 10 s (pas de surveillance de fichier).
 
 **Bandeau**

@@ -168,8 +168,8 @@ let autoFired = false // le relais automatique a déjà été lancé
 let hasReportedThisTurn = false // le modèle a appelé l'outil pilote pendant ce tour
 const PILOTE_COMMAND = 'pilote'
 
-const ding = ($: Dollar, name: 'ok' | 'fail' | 'ask' | 'alert' | 'done') =>
-  $.audio.play({ asset: `sounds/${name}.wav` }).catch(() => undefined)
+// ponytail: sons coupés à la demande de l'utilisateur ; remettre `$.audio.play({ asset: `sounds/${name}.wav` })` pour les rétablir.
+const ding = (_$: Dollar, _name: 'ok' | 'fail' | 'ask' | 'alert' | 'done'): Promise<void> => Promise.resolve()
 
 const persist = async ($: Dollar, key: string, value: unknown) => {
   try {
