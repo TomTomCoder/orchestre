@@ -523,3 +523,40 @@ test('agentBandSvg : largeur donnée, hauteur 24, XML échappé, nom coupé, act
   expect(long).toContain('<tspan font-weight="600" dominant-baseline="central">xxx')
   expect(long).not.toContain('x'.repeat(100) + '</tspan>') // le nom affiché est coupé (seul le titre garde le nom complet)
 })
+
+// ---- barre en cours : pas de clignotement ---------------------------------------------
+
+test('tour en cours : la barre garde la même source entre deux rafraîchissements (pas de rechargement)', async ($, on) => {
+  const world = newWorld({})
+  const { clock } = engine(on, world)
+  await start($)
+  await $.turn.start({ text: 'Analyse toutes les sessions', turnId: 't-live' })
+  const barOf = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const src = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.source ?? '')).find(s => s.includes('class="dr"'))
+    await ui.unmount()
+    return src
+  }
+  await clock.advance(2000)
+  const first = await barOf()
+  await clock.advance(6000)
+  const later = await barOf()
+  expect(first).toBeDefined()
+  expect(later).toBe(first)
+})
+
+test('barSvg : en cours la pastille glisse en CSS ; fini ou ratio imposé, rien ne glisse', () => {
+  expect(barSvg({ status: 'running', label: 'Commande', title: 'x', elapsedMs: 5000, width: 460 })).toContain('@keyframes dr')
+  expect(barSvg({ status: 'running', label: '2 en cours', title: 'x', ratio: 0.33, width: 460 })).not.toContain('@keyframes dr')
+  expect(barSvg({ status: 'done', label: '✓ 8s', title: 'x', width: 460 })).not.toContain('@keyframes dr')
+})
+
+test('bande d’agent en cours : durée animée en CSS, source sous la limite de 131 072 caractères', () => {
+  const live = agentBandSvg({ status: 'running', name: 'Résumer radar-youtube', model: 'haiku 5.5 · medium', action: 'Read', time: '7s', width: 900, index: 1, liveFromMs: 7000 })
+  expect(live).toContain('@keyframes ct')
+  expect(live).toContain('>7s<')
+  expect(live).toContain('>1m 07s<')
+  expect(live.length).toBeLessThan(131_072)
+  const done = agentBandSvg({ status: 'done', name: 'x', model: 'm', time: '9s', width: 900, index: 1 })
+  expect(done).not.toContain('@keyframes ct')
+})

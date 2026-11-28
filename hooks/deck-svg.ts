@@ -10,6 +10,8 @@
  * cela, l'app l'étire à toute la hauteur disponible (barre géante, pastille écrasée).
  */
 
+import { fmtDur } from './deck-lib'
+
 export type BarStatus = 'running' | 'done' | 'failed'
 export type BarOptions = {
   status: BarStatus
@@ -103,7 +105,25 @@ export type AgentBandOptions = {
   action?: string
   time: string
   width: number
+  /**
+   * En cours : temps écoulé (ms) au moment du dessin. La durée affichée avance alors seule en CSS
+   * (COUNTER_S secondes), pour que l'appelant garde la même source sans la redessiner chaque seconde.
+   */
+  liveFromMs?: number
 }
+
+/** Secondes couvertes par le compteur CSS d'une bande ; l'appelant redessine au-delà. */
+export const COUNTER_S = 300
+const COUNTER_STYLE =
+  '<style>.ct{opacity:0;animation:ct 1s linear}.ct.last{animation-fill-mode:forwards}@keyframes ct{from,to{opacity:1}}</style>'
+
+/** Une durée par seconde, chacune visible pendant sa seconde (CSS), à partir de `fromMs`. */
+const liveCounter = (x: number, y: number, fromMs: number, font: string): string =>
+  COUNTER_STYLE +
+  Array.from({ length: COUNTER_S }, (_, i) => {
+    const cls = i === COUNTER_S - 1 ? 'ct last' : 'ct'
+    return `<text class="${cls}" style="animation-delay:${i}s" x="${x}" y="${y}" fill="#fff" fill-opacity=".75" text-anchor="end" ${font}>${fmtDur(fromMs + i * 1000)}</text>`
+  }).join('')
 
 /** Hauteur de la ligne d'agent (pas vertical) ; la bande teintée, plus fine, y est centrée (référence : 18 sur 24). */
 export const BAND_H = 24
@@ -142,7 +162,7 @@ export const agentBandSvg = (o: AgentBandOptions & { index?: number }): string =
   const top = (BAND_H - BAND_RECT_H) / 2
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${full}" height="${BAND_H}" viewBox="0 0 ${full} ${BAND_H}">` +
-    `<title>${escapeXml(`${o.name} (${o.model}) · ${o.time}`)}</title>` +
+    `<title>${escapeXml(o.liveFromMs === undefined ? `${o.name} (${o.model}) · ${o.time}` : `${o.name} (${o.model})`)}</title>` +
     (o.index === undefined
       ? ''
       : robotIcon(2, (BAND_H - 13) / 2) +
@@ -163,14 +183,25 @@ export const agentBandSvg = (o: AgentBandOptions & { index?: number }): string =
     (o.action
       ? `<text x="${W - 12 - (o.time.length + 3) * BAND_CHAR_W}" y="${y}" fill="#A08BFA" text-anchor="end" ${BAND_FONT}>${escapeXml(o.action)}</text>`
       : '') +
-    `<text x="${W - 12}" y="${y}" fill="#fff" fill-opacity=".75" text-anchor="end" ${BAND_FONT}>${escapeXml(o.time)}</text>` +
+    (o.liveFromMs === undefined
+      ? `<text x="${W - 12}" y="${y}" fill="#fff" fill-opacity=".75" text-anchor="end" ${BAND_FONT}>${escapeXml(o.time)}</text>`
+      : liveCounter(W - 12, y, o.liveFromMs, BAND_FONT)) +
     `</g></svg>`
   )
 }
 
 const clipChars = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.max(1, n - 2))}…)` : s)
 
-/** Barre complète : `<svg ... width="W" height="24">…</svg>`, dessinée à sa taille réelle. */
+/** Durée (s) de la glissade CSS d'une barre en cours, de sa place au premier dessin jusqu'à MAX_RATIO. */
+const DRIFT_S = Math.round((EASE_MS * 2) / 1000)
+
+/**
+ * Barre complète : `<svg ... width="W" height="28">…</svg>`, dessinée à sa taille réelle.
+ *
+ * En cours (sans `ratio`) : la pastille et le remplissage avancent par une animation CSS (glissade vers
+ * MAX_RATIO), pas en redessinant. L'appelant garde la même source d'un rafraîchissement à l'autre
+ * (voir `stableBar` dans deck-views) : une source qui change fait recharger l'image, qui clignote.
+ */
 export const barSvg = (o: BarOptions): string => {
   const VIEW_W = Math.max(120, Math.round(o.width ?? DEFAULT_W))
   const live = o.status === 'running'
@@ -181,17 +212,25 @@ export const barSvg = (o: BarOptions): string => {
   const pillX = Math.max(0, Math.min(VIEW_W - pillW, Math.round(VIEW_W * ratio - pillW / 2)))
   const fillW = Math.round(pillX + pillW / 2)
   const pillY = (VIEW_H - PILL_H) / 2
+  // Distance de glissade : jusqu'à MAX_RATIO, sans que la pastille sorte de la barre.
+  const maxX = Math.max(pillX, Math.min(VIEW_W - pillW, Math.round(VIEW_W * MAX_RATIO - pillW / 2)))
+  const dx = live && o.ratio === undefined ? maxX - pillX : 0
+  // Le remplissage part de -dx pour couvrir le début de la barre même une fois glissé de dx.
+  const fillX = -dx
+  const fillLen = fillW + dx
   // Ids propres à chaque barre : si l'app insère plusieurs SVG dans la même page, des ids communs
   // feraient prendre à toutes les barres le masque (donc la largeur) de la première.
   const id = `${o.status}-${VIEW_W}-${fillW}`
+  const drift = dx > 0 ? ' class="dr"' : ''
 
   const grain = (cls: string, opacity: number) =>
-    `<rect class="${cls}" width="${fillW}" height="${VIEW_H}" fill="url(#dots-${id})" mask="url(#fade-${id})" opacity="${opacity}"/>`
+    `<rect class="${cls}" x="${fillX}" width="${fillLen}" height="${VIEW_H}" fill="url(#dots-${id})" mask="url(#fade-${id})" opacity="${opacity}"/>`
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${VIEW_W}" height="${VIEW_H}" viewBox="0 0 ${VIEW_W} ${VIEW_H}">` +
     `<title>${escapeXml(o.title)}</title>` +
     (live ? ANIMATIONS : '') +
+    (dx > 0 ? `<style>.dr{animation:dr ${DRIFT_S}s cubic-bezier(.2,.6,.3,1) forwards}@keyframes dr{to{transform:translateX(${dx}px)}}</style>` : '') +
     `<defs>` +
     `<pattern id="dots-${id}" width="${GRAIN_TILE}" height="${GRAIN_TILE}" patternUnits="userSpaceOnUse">` +
     grainTile(color) +
@@ -199,18 +238,20 @@ export const barSvg = (o: BarOptions): string => {
     // Vidéo : presque noir à gauche (blocs épars), grille dense et vive juste avant la pastille.
     `<linearGradient id="ramp-${id}" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/>` +
     `<stop offset=".6" stop-color="#fff" stop-opacity=".4"/><stop offset="1" stop-color="#fff" stop-opacity="1"/></linearGradient>` +
-    `<mask id="fade-${id}"><rect width="${fillW}" height="${VIEW_H}" fill="url(#ramp-${id})"/></mask>` +
-    `<clipPath id="fill-${id}"><rect width="${fillW}" height="${VIEW_H}" rx="${RADIUS}"/></clipPath>` +
+    `<mask id="fade-${id}"><rect x="${fillX}" width="${fillLen}" height="${VIEW_H}" fill="url(#ramp-${id})"/></mask>` +
+    `<clipPath id="fill-${id}"><rect x="${fillX}" width="${fillLen}" height="${VIEW_H}" rx="${RADIUS}"/></clipPath>` +
+    `<clipPath id="track-${id}"><rect width="${VIEW_W}" height="${VIEW_H}" rx="${RADIUS}"/></clipPath>` +
     `</defs>` +
     `<rect width="${VIEW_W}" height="${VIEW_H}" rx="${RADIUS}" fill="#8a8a8a" fill-opacity="0.16"/>` +
-    `<g clip-path="url(#fill-${id})">` +
-    `<rect width="${fillW}" height="${VIEW_H}" fill="${color}" fill-opacity="0.08"/>` +
+    `<g clip-path="url(#track-${id})"><g${drift}><g clip-path="url(#fill-${id})">` +
+    `<rect x="${fillX}" width="${fillLen}" height="${VIEW_H}" fill="${color}" fill-opacity="0.08"/>` +
     (live ? grain('g1', 1) + grain('g2', 0.5) : grain('', 1)) +
     sparkles(pillX, live) +
-    `</g>` +
+    `</g></g></g>` +
+    `<g${drift}>` +
     `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${PILL_H}" rx="${PILL_H / 2}" fill="${color}"/>` +
     `<text x="${pillX + pillW / 2}" y="${VIEW_H / 2}" fill="${PILL_TEXT[o.status]}" font-size="14" font-family="-apple-system,BlinkMacSystemFont,sans-serif" ` +
     `font-weight="600" text-anchor="middle" dominant-baseline="central">${escapeXml(o.label)}</text>` +
-    `</svg>`
+    `</g></svg>`
   )
 }

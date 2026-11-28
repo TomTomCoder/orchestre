@@ -12,7 +12,7 @@
 import type { RenderElement } from 'claude-code'
 
 import type { FeatureKey, TurnRow } from '../types'
-import { BAND_H, BAR_HEIGHT, agentBandSvg, barSvg } from './deck-svg'
+import { BAND_H, BAR_HEIGHT, COUNTER_S, agentBandSvg, barSvg } from './deck-svg'
 import {
   COL,
   actionLabel,
@@ -181,12 +181,32 @@ const BAR_MAX_PX = 900
 const barPx = (columns: number) =>
   Math.max(BAR_MIN_PX, Math.min(BAR_MAX_PX, Math.round((columns - TITLE_WIDTH - ROW_REST_CELLS) * CELL_PX)))
 
+/**
+ * Sources déjà dessinées des barres en cours, par ligne : la même source est rendue à chaque
+ * rafraîchissement (toutes les 2 s). Une source qui change fait recharger l'image, qui clignote ;
+ * la progression vient de l'animation CSS de la barre, pas d'un nouveau dessin.
+ */
+const stableBars = new Map<string, string>()
+const MAX_STABLE_BARS = 100
+const stableBar = (key: string, draw: () => string): string => {
+  const hit = stableBars.get(key)
+  if (hit !== undefined) return hit
+  // ponytail: on vide tout au-delà de 100 barres, une LRU si un jour il en tourne autant à la fois.
+  if (stableBars.size >= MAX_STABLE_BARS) stableBars.clear()
+  const source = draw()
+  stableBars.set(key, source)
+  return source
+}
+
 /** La barre SVG (bureau, VS Code, mobile), à taille fixe ; animée par CSS tant que ça tourne. */
-const svgBar = (t: T, status: TurnRow['status'], label: string, title: string, columns: number, extra: { elapsedMs?: number; ratio?: number }): RenderElement | null => {
+const svgBar = (t: T, status: TurnRow['status'], label: string, title: string, columns: number, extra: { elapsedMs?: number; ratio?: number; rowId?: string }): RenderElement | null => {
   if (!('Svg' in t)) return null
   const { Svg } = t
   const width = barPx(columns)
-  const source = barSvg({ status, label, title, width, ...extra })
+  const { rowId, ...bar } = extra
+  const draw = () => barSvg({ status, label, title, width, ...bar })
+  // En cours : figée par ligne, libellé et largeur (un libellé ou une largeur qui change redessine).
+  const source = status === 'running' && rowId ? stableBar(`${rowId}|${label}|${width}`, draw) : draw()
   const alt = `${title} : ${label}`
   // En cours : cadre interactif pour que les animations CSS tournent. `isInteractive` n'est écrit
   // que lorsqu'il vaut true (une propriété « true seulement » présente à undefined peut être refusée).
@@ -208,8 +228,10 @@ const filBar = (t: T, d: Data, r: TurnRow, columns: number, isTerminal: boolean)
   const isLive = r.status === 'running'
   const svg = isTerminal
     ? null
-    : svgBar(t, r.status, label, `${r.title} · ${fmtDur((r.end ?? d.now) - r.start)}`, columns, {
+    : // En cours : pas de durée dans l'infobulle, elle changerait la source à chaque rafraîchissement.
+      svgBar(t, r.status, label, isLive ? r.title : `${r.title} · ${fmtDur((r.end ?? d.now) - r.start)}`, columns, {
         elapsedMs: (r.end ?? d.now) - r.start,
+        rowId: r.id,
       })
   if (svg) return <Box flexGrow={1}>{svg}</Box>
   const color = pillColor(r, d.phase, d.now)
@@ -316,18 +338,21 @@ const agentLine = (t: T, d: Data, a: TurnRow, i: number, columns: number, isTerm
 const agentBand = (t: T, d: Data, a: TurnRow, i: number, columns: number): RenderElement | null => {
   if (!('Svg' in t)) return null
   const { Svg } = t
-  const time = fmtDur((a.end ?? d.now) - a.start)
-  const source = agentBandSvg({
-    status: a.status,
-    name: a.title,
-    model: a.sub,
-    // Nom brut de l'outil (« Read »), comme l'exemple ; seulement un vrai outil : le libellé générique « Sous-agent » mangeait la place du modèle.
-    action: a.status === 'running' && a.action && a.action !== 'Agent' ? a.action : undefined,
-    time,
-    width: barPx(columns),
-    index: i + 1,
-  })
-  return <Svg source={source} alt={`Agent ${i + 1} : ${a.title} (${a.sub}) · ${time}`} width={barPx(columns)} height={BAND_H} />
+  const elapsed = (a.end ?? d.now) - a.start
+  const time = fmtDur(elapsed)
+  const isLive = a.status === 'running'
+  // Nom brut de l'outil (« Read »), comme l'exemple ; seulement un vrai outil : le libellé générique « Sous-agent » mangeait la place du modèle.
+  const action = isLive && a.action && a.action !== 'Agent' ? a.action : undefined
+  const width = barPx(columns)
+  const draw = () =>
+    agentBandSvg({ status: a.status, name: a.title, model: a.sub, action, time, width, index: i + 1, ...(isLive ? { liveFromMs: elapsed } : {}) })
+  // En cours : même source tant que l'outil, la place et la tranche de COUNTER_S secondes ne changent pas ;
+  // la durée avance en CSS dans l'image (une nouvelle source la ferait recharger).
+  const source = isLive
+    ? stableBar(`band|${a.id}|${i}|${action ?? ''}|${width}|${Math.floor(elapsed / (COUNTER_S * 1000))}`, draw)
+    : draw()
+  const alt = isLive ? `Agent ${i + 1} : ${a.title} (${a.sub})` : `Agent ${i + 1} : ${a.title} (${a.sub}) · ${time}`
+  return <Svg source={source} alt={alt} width={width} height={BAND_H} />
 }
 
 /**

@@ -1,6 +1,6 @@
 {
   "name": "orchestre",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Poste de pilotage multi-agents : agents, arbre de délégation, validations, usage, état du projet.",
   "license": "MIT",
   "types": "./types/index.d.ts",
