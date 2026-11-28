@@ -40,7 +40,7 @@ import {
   pruneRows,
   relayFileName,
   resumeMessage,
-  suggestFrom,
+  CAP_TRACKS,
   turnTitle,
 } from './deck-lib'
 import {
@@ -434,7 +434,7 @@ const proposeNextSteps = async ($: Dollar) => {
   if (!Array.isArray(messages)) return
   const lastAssistant = messages.filter(m => m.role === 'assistant').at(-1)
   if (!lastAssistant) return
-  await update($, capAtom, () => ({ suggestions: suggestFrom(lastAssistant.text, toolsThisTurn), isHidden: false }))
+  await update($, capAtom, () => ({ suggestions: [...CAP_TRACKS], isHidden: false }))
 }
 
 // ---- demandes ----------------------------------------------------------------

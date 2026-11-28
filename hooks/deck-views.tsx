@@ -37,7 +37,7 @@ import type { Actions, Data, T } from './tab-types'
 const ROW_FIXED_WIDTH = 64
 const MIN_TRACK = 12
 export const FALLBACK_COLUMNS = 80
-const CAP_TEXT_MAX = 80
+const CAP_TEXT_MAX = 110
 /** Colonnes retirées à la largeur du séparateur (bordure + marges de la carte). */
 const SEPARATOR_MARGIN = 6
 
@@ -73,7 +73,7 @@ const option = (t: T, key: string, n: number, label: string, run: () => Promise<
   )
 }
 
-/** Carte « Et maintenant, on fait quoi ? » : une tuile par piste, Masquer, Autre + saisie, Passer / Envoyer. */
+/** Carte « Et maintenant, on fait quoi ? » : une tuile par piste, Autre + saisie, Passer / Envoyer. */
 export const capCard = (t: T, d: Data, act: Actions): RenderElement => {
   const { Box, Text, Button, Input } = t
   const folded = d.deck.isCapFolded
@@ -96,7 +96,6 @@ export const capCard = (t: T, d: Data, act: Actions): RenderElement => {
           {d.cap.suggestions.map((s, i) =>
             option(t, `cap-${i + 1}`, i + 1, clip(s, CAP_TEXT_MAX), () => act.capPick(s)),
           )}
-          {option(t, 'cap-hide', 4, 'Masquer', act.capHide)}
           <Box key="opt-cap-other" flexDirection="column" borderStyle="round" borderDimColor paddingX={1} hover={{ borderColor: COL.violet }}>
             <Box>
               <Text>Autre</Text>

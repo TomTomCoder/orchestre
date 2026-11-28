@@ -13,7 +13,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import type { TurnRow } from '../types'
-import { COL, cacheReadPct, dots, fmtAgo, gaugeColor, improvePrompt, relayFileName, suggestFrom, track } from './deck-lib'
+import { COL, cacheReadPct, dots, fmtAgo, gaugeColor, improvePrompt, relayFileName, CAP_TRACKS, track } from './deck-lib'
 import { agentBandSvg, barSvg } from './deck-svg'
 
 type Dollar = Parameters<TestBody>[0]
@@ -197,17 +197,9 @@ test('track : largeur constante, pastille mobile en cours, rangée à droite une
   expect(total(done)).toBe(width)
 })
 
-test('suggestFrom : reprend une offre de la réponse et propose des tests après une édition', () => {
-  const offered = suggestFrom("J'ai corrigé le bug. Si tu veux, je peux ajouter les tests.", [])
-  expect(offered.some(s => s.includes('ajouter les tests'))).toBe(true)
-  const edited = suggestFrom('Modification faite.', ['Edit'])
-  expect(edited.some(s => /tests/i.test(s))).toBe(true)
-})
-
-test('suggestFrom : toujours exactement trois pistes', () => {
-  expect(suggestFrom('', [])).toHaveLength(3)
-  expect(suggestFrom('Voilà.', ['Edit', 'Bash'])).toHaveLength(3)
-  expect(suggestFrom('Veux-tu que je continue ? Si tu veux, je peux tout relire.', ['Write'])).toHaveLength(3)
+test('CAP_TRACKS : les 4 pistes fixes demandées', () => {
+  expect(CAP_TRACKS).toHaveLength(4)
+  expect(CAP_TRACKS[2]).toBe('Analyse toutes les sessions et sous-sessions')
 })
 
 test('improvePrompt : sections, consignes ajoutées, idempotent', () => {
@@ -278,7 +270,7 @@ test('un sous-agent terminé montre « ✓ » sans jouer de son (sons coupés)',
 
 // ---- 4. CAP -----------------------------------------------------------------------
 
-test('après une réponse, la carte propose 3 pistes ; cap-1 envoie la piste', async ($, on) => {
+test('après une réponse, la carte propose 4 pistes ; cap-1 envoie la piste', async ($, on) => {
   const answer = "J'ai modifié le fichier. Si tu veux, je peux ajouter les tests."
   const world = newWorld({ answer, tools: ['Edit'] })
   const { clock, calls } = engine(on, world)
@@ -290,10 +282,11 @@ test('après une réponse, la carte propose 3 pistes ; cap-1 envoie la piste', a
   expect(await ui.find({ text: /Et maintenant, on fait quoi/ })).toBeDefined()
   const first = await ui.find({ key: 'cap-1' })
   expect(first).toBeDefined()
-  expect(await ui.find({ key: 'cap-3' })).toBeDefined()
+  expect(await ui.find({ key: 'cap-4' })).toBeDefined()
+  expect(await ui.find({ key: 'cap-hide' })).toBeUndefined()
   await ui.press({ key: 'cap-1' })
   expect(calls.submits).toHaveLength(1)
-  expect(calls.submits[0]).toContain('ajouter les tests')
+  expect(calls.submits[0]).toContain('Résume ce qui vient')
   await ui.unmount()
 })
 

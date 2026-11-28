@@ -27,9 +27,9 @@ En haut, au plus **la carte CAP** (si la fonction est active). Dessous, la carte
 
 **FIL** : une barre par tour de conversation et par sous-agent, avec l'outil en cours. Sur le bureau, ce sont des **barres SVG animées** (grain pointillé qui scintille, pastille qui balaie, passage au vert à la fin) ; sur le terminal, des barres en texte. À la fin, la barre devient verte, affiche « ✓ ». Sur le bureau, la souris sur une ligne affiche le temps écoulé. Les lignes sont conservées d'une session à l'autre (7 jours, 30 au plus) ; « ✕ » retire une ligne.
 
-**CAP** : après chaque réponse, une carte « Et maintenant, on fait quoi ? » propose 3 pistes.
-- Cliquer sur une piste, ou taper **1**, **2** ou **3**, l'envoie à Claude tout de suite.
-- **Masquer** (touche **4**) ou la croix cache la carte ; la flèche la replie.
+**CAP** : après chaque réponse, une carte « Et maintenant, on fait quoi ? » propose 4 pistes fixes (résumé, prochaine étape, analyse des sessions, analyse avec questions pour avancer en autonomie).
+- Cliquer sur une piste, ou taper **1** à **4**, l'envoie à Claude tout de suite.
+- La croix cache la carte ; la flèche la replie.
 - **Autre** (touche **5**) : un champ libre, puis **Envoyer** (ou Entrée). **Passer** ferme la carte sans rien envoyer.
 
 **RELAIS** : prépare un changement de conversation sans perdre le fil.
@@ -99,7 +99,7 @@ Ajoutez le dossier du mod à `CLAUDE_CODE_PLUGIN_DIRS` dans `~/.claude/settings.
 | Réglages par défaut du bandeau, plage du relais | `DEFAULT_FEATURES`, `RELAY_MIN`, `RELAY_MAX`, `RELAY_STEP` |
 | Couleurs | `COL` |
 | Lignes du FIL, durée de conservation | `VISIBLE_ROWS`, `MAX_ROWS`, `KEEP_MS` |
-| Pistes de la carte CAP, réécriture du prompt | `suggestFrom`, `improvePrompt` |
+| Pistes de la carte CAP, réécriture du prompt | `CAP_TRACKS`, `improvePrompt` |
 | Texte du relais et message de reprise | `handoffPrompt`, `resumeMessage` |
 
 Le dessin est dans `hooks/views.tsx` (panneau, ligne d'usage, pastilles), `hooks/deck-views.tsx` (bandeau) et `hooks/deck-svg.ts` (barres SVG du FIL), le moteur dans `hooks/register.tsx`.

@@ -193,44 +193,14 @@ export const pillColor = (r: TurnRow, _phase: number, now: number): string =>
 export const pruneRows = (rows: readonly TurnRow[], now: number): TurnRow[] =>
   rows.filter(r => r.status === 'running' || now - (r.end ?? now) < KEEP_MS).slice(-MAX_ROWS)
 
-// ---- CAP : pistes de relance (règles locales, sans modèle) ------------------------
+// ---- CAP : pistes de relance (fixes, choisies par l'utilisateur) -------------------
 
-const OFFER =
-  /(?:si tu veux|si vous voulez|je peux|veux-tu que je|souhaites-tu que je|dis-moi si|let me know if|i can|want me to)[,:]?\s+([^.?!\n]{8,90})/gi
-
-/**
- * Trois pistes à partir de la dernière réponse et des outils utilisés pendant le tour :
- * 1. les offres de la réponse (« si tu veux, je peux… »), 2. oui/non si elle finit par une question,
- * 3. des suites adaptées aux outils (édition -> tests et revue), 4. des suites génériques.
- */
-export const suggestFrom = (text: string, tools: readonly string[]): string[] => {
-  const out: string[] = []
-  const add = (s: string) => {
-    const t = s.trim()
-    if (t && !out.some(o => o.toLowerCase() === t.toLowerCase())) out.push(t)
-  }
-  const clean = text.replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>]/g, '')
-  let offers = 0
-  for (const m of clean.matchAll(OFFER)) {
-    if (offers >= 2) break
-    add(`Oui, vas-y : ${(m[1] ?? '').trim().replace(/^(je|i)\s+/i, '')}`)
-    offers += 1
-  }
-  const lastLine = clean.trim().split('\n').filter(Boolean).at(-1) ?? ''
-  if (/\?\s*$/.test(lastLine)) {
-    add('Oui, vas-y')
-    add('Non, propose une autre option')
-  }
-  if (tools.some(t => t === 'Edit' || t === 'Write' || t === 'NotebookEdit')) {
-    add('Lance les tests et corrige ce qui casse')
-    add('Fais une revue du code modifié')
-  }
-  if (tools.includes('Bash')) add('Vérifie le résultat et résume ce qui reste à faire')
-  add("Résume ce qui vient d'être fait en 5 lignes")
-  add('Quelle est la prochaine étape logique ?')
-  add("Qu'est-ce qui pourrait casser ou être oublié ?")
-  return out.slice(0, 3)
-}
+export const CAP_TRACKS: readonly string[] = [
+  "Résume ce qui vient d'être fait en quelques lignes",
+  'Quelle est la prochaine étape logique ?',
+  'Analyse toutes les sessions et sous-sessions',
+  'Analyse toutes les sessions et sous-sessions, et pose-moi des questions progressivement pour chaque session afin de décider et te permettre d’avancer en autonomie',
+]
 
 // ---- STYLO : réécriture structurée du prompt ----------------------------------------
 
