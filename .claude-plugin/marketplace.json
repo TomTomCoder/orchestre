@@ -1,0 +1,5 @@
+{
+  "name": "orchestre",
+  "owner": { "name": "TomTomCoder" },
+  "plugins": [{ "name": "orchestre", "source": "./" }]
+}

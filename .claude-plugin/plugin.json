@@ -1,0 +1,15 @@
+{
+  "name": "orchestre",
+  "version": "0.1.0",
+  "description": "Poste de pilotage multi-agents : agents, arbre de délégation, validations, usage, état du projet.",
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "sensitivePatterns": {
+      "type": "string",
+      "title": "Motifs sensibles",
+      "description": "Expressions régulières (séparées par ;) testées sur « Outil: commande ». Un appel qui correspond attend votre approbation.",
+      "default": "git\\s+push;rm\\s+-[a-zA-Z]*[rf];git\\s+reset\\s+--hard;DROP\\s+(TABLE|DATABASE);db:migrate|migrate\\s+(up|down|deploy|reset)|prisma\\s+migrate|alembic\\s+upgrade|manage\\.py\\s+migrate;(npm|pnpm|yarn)\\s+(run\\s+)?deploy|vercel\\s+--prod|kubectl\\s+apply|terraform\\s+apply|fly\\s+deploy|firebase\\s+deploy|helm\\s+(install|upgrade);(^|[^0-9&>])>{1,2}\\s*(?!&|/dev/null)[\\w./~$\\\"'-];sed\\s+-i;\\btee\\s"
+    }
+  }
+}

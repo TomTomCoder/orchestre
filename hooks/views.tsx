@@ -1,0 +1,121 @@
+import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
+
+import type { UiState } from '../types'
+import { C, isFinished } from './lib'
+import { agentsTab, treeTab } from './tabs-agents'
+import { FALLBACK_COLUMNS, capCard, chipsRow, filRows, gearRow, jaugeRow, toolsRow } from './deck-views'
+import { queueTab } from './tabs-queue'
+import { projectTab, usageTab, windowGauge } from './tabs-usage'
+import type { Actions, Data, T } from './tab-types'
+
+export type { Actions } from './tab-types'
+
+type Dollar = EngineInterface
+
+const TABS: { id: UiState['tab']; label: string }[] = [
+  { id: 'agents', label: 'Agents' },
+  { id: 'tree', label: 'Délégation' },
+  { id: 'queue', label: 'Validations' },
+  { id: 'usage', label: 'Usage' },
+  { id: 'project', label: 'Projet' },
+]
+
+/**
+ * Bandeau au-dessus de la saisie (appelé par register.tsx). En haut, la seule carte possible est la carte
+ * CAP (pistes de relance, si `features.cap`) ; les validations passent par la question native de l'app
+ * (`$.ui.ask`), pas par une carte du mod. Puis la carte principale : FIL, barre d'outils et, roue ouverte,
+ * les réglages.
+ */
+export function band($: Dollar, e: RenderInput, d: Data, act: Actions): RenderElement {
+  const t = $.ui.resolve(e) as T
+  const { Box } = t
+  const columns = e.viewport?.columns ?? FALLBACK_COLUMNS
+  const showCap = d.features.cap && !d.cap.isHidden && d.cap.suggestions.length > 0
+  const top = showCap ? capCard(t, d, act) : null
+
+  return (
+    <Box flexDirection="column">
+      {top}
+      {/* Compacte comme l'exemple : pas d'espace vertical entre les lignes (chaque barre fait 24 px). */}
+      <Box key="main" flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
+        {d.features.fil && filRows(t, d, act, columns, e.surface === 'terminal')}
+        {toolsRow(t, d, act)}
+        {d.deck.isGearOpen && gearRow(t, d, act)}
+      </Box>
+    </Box>
+  )
+}
+
+/** Ligne d'usage sous la saisie (si la jauge est active), puis la ligne d'aide de l'app, conservée telle quelle. */
+export function hint($: Dollar, e: RenderInput, d: Data, engineLine: RenderElement): RenderElement {
+  const t = $.ui.resolve(e) as T
+  const { Box } = t
+
+  return (
+    <Box flexDirection="column">
+      {d.features.jauge && jaugeRow(t, d)}
+      {engineLine}
+    </Box>
+  )
+}
+
+/** Pied de page : pastilles de fonctions et ⚙, puis le sélecteur de modèle de l'app. */
+export function modes($: Dollar, e: RenderInput, d: Data, act: Actions, engineModes: RenderElement): RenderElement {
+  const t = $.ui.resolve(e) as T
+  const { Box } = t
+
+  return (
+    <Box gap={1} alignItems="center">
+      {chipsRow(t, d, act)}
+      {engineModes}
+    </Box>
+  )
+}
+
+/** Panneau latéral : en-tête façon terminal (comptes + jauges ●○), onglets, contenu. */
+export function pane($: Dollar, e: RenderInput, d: Data, act: Actions): RenderElement {
+  const t = $.ui.resolve(e) as T
+  const { Box, Text, Button } = t
+  const asks = d.queue.filter(r => r.status === 'pending').length
+  const count = (s: string) => d.recs.filter(r => r.status === s).length
+  const body =
+    d.ui.tab === 'agents'
+      ? agentsTab(t, d, act)
+      : d.ui.tab === 'tree'
+        ? treeTab(t, d, act)
+        : d.ui.tab === 'queue'
+          ? queueTab(t, d)
+          : d.ui.tab === 'usage'
+            ? usageTab(t, d)
+            : projectTab(t, d)
+
+  return (
+    <Box flexDirection="column" paddingX={1} gap={1}>
+      <Box flexDirection="column">
+        <Text bold size="title">Orchestre</Text>
+        <Box gap={2}>
+          <Text color={C.cyan}>{`● ${count('running')} en cours`}</Text>
+          <Text color={C.yellow}>{`● ${count('waiting')} en attente`}</Text>
+          <Text color={C.green}>{`● ${d.recs.filter(r => isFinished(r.status)).length} terminés`}</Text>
+        </Box>
+      </Box>
+      <Box flexDirection="column">
+        {windowGauge(t, d, 'five_hour', 'current')}
+        {windowGauge(t, d, 'seven_day', 'weekly')}
+        <Text dimColor size="caption">Coûts estimés, hors facturation.</Text>
+      </Box>
+      <Box gap={1} flexWrap="wrap">
+        {TABS.map(tab => (
+          <Button
+            key={`tab-${tab.id}`}
+            variant={d.ui.tab === tab.id ? 'primary' : 'secondary'}
+            onPress={() => act.setTab(tab.id)}
+          >
+            {tab.id === 'queue' && asks > 0 ? `${tab.label} · ${asks}` : tab.label}
+          </Button>
+        ))}
+      </Box>
+      {body}
+    </Box>
+  )
+}
