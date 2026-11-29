@@ -75,7 +75,7 @@ export const projectTab = (t: T, d: Data): RenderElement => {
   if (d.project.error) return <Text color={C.yellow}>{d.project.error}</Text>
   const doc = parseEtat(d.project.text)
   const latest = [...doc.entries].sort((a, b) => a.date.localeCompare(b.date)).at(-1)
-  const tone = (s: string) => (/termin|ok|fait/i.test(s) ? C.green : /échec|echec/i.test(s) ? C.red : C.yellow)
+  const tone = (s: string) => (/termin|ok|fait|done/i.test(s) ? C.green : /échec|echec|fail/i.test(s) ? C.red : C.yellow)
 
   return (
     <Box flexDirection="column" gap={1}>

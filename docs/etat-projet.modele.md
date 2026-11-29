@@ -1,20 +1,20 @@
-# État du projet — <nom du projet>
+# Project status — <project name>
 
-Copier ce fichier en `docs/etat-projet.md` à la racine du dépôt. Le panneau « État du projet »
-du mod orchestre le relit à chaque modification (ou toutes les 10 s).
+Copy this file to `docs/etat-projet.md` at the root of the repository. The orchestre mod's « Projet » (project) tab
+re-reads it whenever it changes (or every 10 seconds).
 
-Résumé en une ou deux lignes : objectif en cours, prochaine échéance.
+Summary in one or two lines: current goal, next deadline.
 
-<!-- Une entrée par fin de tâche, la plus récente en bas. 3 lignes maximum par entrée.
-     Format exact de l'en-tête : ## [AAAA-MM-JJ] [agent] [statut]
-     Statuts usuels : terminé, partiel, échec. -->
+<!-- One entry per finished task, most recent at the bottom. 3 lines at most per entry.
+     Exact header format: ## [YYYY-MM-DD] [agent] [status]
+     Usual statuses: done, partial, failed. -->
 
-## [2026-11-28] [api-builder] [terminé]
-Fait : endpoint /v1/orders et ses tests (12 verts).
-Reste : pagination des listes.
-Attention : migration 0042 à appliquer avant déploiement.
+## [2026-11-28] [api-builder] [done]
+Done: /v1/orders endpoint and its tests (12 passing).
+Still to do: pagination of lists.
+Watch out: migration 0042 must be applied before deploying.
 
-## [2026-11-28] [ui-sonnet] [partiel]
-Fait : écran de commande, états vide et erreur.
-Reste : accessibilité clavier du sélecteur de date.
-Attention : dépend de la migration 0042.
+## [2026-11-28] [ui-sonnet] [partial]
+Done: order screen, empty and error states.
+Still to do: keyboard accessibility of the date picker.
+Watch out: depends on migration 0042.

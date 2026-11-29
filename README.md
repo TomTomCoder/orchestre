@@ -1,93 +1,97 @@
 # Orchestre
 
-**Le poste de pilotage de vos agents dans Claude Code.** Orchestre est un mod pour Claude Code. Il montre en direct ce que font la session et ses sous-agents. Il organise le travail en niveaux d'agents, avec le bon modèle à chaque niveau. Il peut aussi mener une tâche de bout en bout en autonomie : cadrage, tests, CI, puis mise en prod, avec des garde-fous que le modèle ne peut pas contourner.
+**English** · [Français](README.fr.md)
 
-![Le FIL : une barre par tour et par sous-agent, au-dessus de la saisie](docs/images/fil.svg)
+**The control room for your agents in Claude Code.** Orchestre is a mod for Claude Code. It shows, live, what the session and its sub-agents are doing. It organises the work into levels of agents, with the right model at each level. It can also take a task from start to finish on its own: scoping, tests, CI, then the production release, behind guardrails the model cannot get round.
 
-L'affichage, les compteurs, les validations et les garde-fous sont calculés par le code du mod, sans passer par le modèle. Ils ne consomment donc pas de tokens. Le mod fonctionne dans l'application de bureau de Claude Code, dans VS Code, sur mobile et dans le terminal, où l'affichage est en texte.
+![The feed: one bar per turn and per sub-agent, above the input box](docs/images/feed.svg)
 
-## Sommaire
+The display, counters, approvals and guardrails are computed by the mod's code, without going through the model, so they cost no tokens. The mod works in the Claude Code desktop app, in VS Code, on mobile and in the terminal, where the display is plain text.
 
-- [Ce que fait Orchestre](#ce-que-fait-orchestre)
-- [Comment ça marche](#comment-ça-marche)
+> **Note:** the mod's interface is in French. This guide shows each label as it appears on screen, followed by its meaning in English.
+
+## Contents
+
+- [What Orchestre does](#what-orchestre-does)
+- [How it works](#how-it-works)
 - [Installation](#installation)
-- [Tutoriel : prise en main en 10 minutes](#tutoriel--prise-en-main-en-10-minutes)
-- [Référence](#référence)
-- [Ce qui coûte des tokens](#ce-qui-coûte-des-tokens)
-- [Sécurité et limites](#sécurité-et-limites)
-- [Développement](#développement)
+- [Tutorial: up and running in 10 minutes](#tutorial-up-and-running-in-10-minutes)
+- [Reference](#reference)
+- [What costs tokens](#what-costs-tokens)
+- [Security and limitations](#security-and-limitations)
+- [Development](#development)
 
-## Ce que fait Orchestre
+## What Orchestre does
 
-| Fonction | En bref |
+| Feature | In short |
 |---|---|
-| **FIL** | Une barre animée par tour de conversation et par sous-agent, avec l'outil en cours, la durée et le pourcentage. |
-| **JAUGE** | Une ligne sous la saisie : contexte utilisé, limite des 5 heures, usage des 7 jours, coût estimé. |
-| **CAP** | Après chaque réponse, une carte « Et maintenant, on fait quoi ? » qui propose 4 suites en un clic. |
-| **PILOTE** | Cadrage par questions, feu vert demandé par le mod, puis tests locaux, CI et prod en autonomie. |
-| **AUTONOME** | Un bouton qui coupe les demandes d'approbation pour la session, en gardant les refus de sécurité. |
-| **NIVEAUX** | Session principale (Opus), un orchestrateur par chantier (Sonnet), des exécutants (Haiku, ou Sonnet si la tâche est complexe). |
-| **CHANTIERS** | Un tableau partagé entre vos sessions : chantiers en cours, prochains chantiers avec un plan, chantiers à cadrer. Il estime aussi le temps pendant lequel Claude peut avancer seul. |
-| **RELAIS** | Passe le travail à une conversation neuve sans perdre le fil, avant que le contexte sature. |
-| **STYLO** | Réécrit votre prompt en sections claires (objectif, contexte, contraintes…). |
-| **VALIDATIONS** | Retient les commandes sensibles (`git push`, `rm -rf`, migrations, déploiements…) et vous demande votre accord. |
+| **FIL** (feed) | One animated bar per conversation turn and per sub-agent, with the current tool, the duration and the percentage. |
+| **JAUGE** (gauge) | A line under the input box: context used, 5-hour limit, 7-day usage, estimated cost. |
+| **CAP** (next step) | After each reply, a « Et maintenant, on fait quoi ? » (What now?) card offering 4 follow-ups in one click. |
+| **PILOTE** (pilot) | Scoping through questions, a green light asked by the mod, then local tests, CI and production on its own. |
+| **AUTONOME** (autonomous) | A button that turns off approval requests for the session, while keeping the safety refusals. |
+| **NIVEAUX** (levels) | Main session (Opus), one orchestrator per workstream (Sonnet), executors (Haiku, or Sonnet for a complex task). |
+| **CHANTIERS** (workstreams) | A board shared across your sessions: workstreams in progress, upcoming workstreams with a plan, workstreams still to scope. It also estimates how long Claude can keep going on its own. |
+| **RELAIS** (handover) | Hands the work over to a fresh conversation without losing the thread, before the context fills up. |
+| **STYLO** (pen) | Rewrites your prompt into clear sections (goal, context, constraints…). |
+| **VALIDATIONS** (approvals) | Holds back sensitive commands (`git push`, `rm -rf`, migrations, deployments…) and asks for your approval. |
 
-## Comment ça marche
+## How it works
 
-Orchestre est un **mod** : un module de code que Claude Code charge et qui se branche sur ses événements. Il est appelé au début et à la fin de chaque tour, à chaque appel d'outil, au lancement d'un sous-agent, à l'affichage d'un élément de l'interface…
+Orchestre is a **mod**: a code module that Claude Code loads and that hooks into its events. It is called at the start and end of each turn, on every tool call, when a sub-agent starts, when part of the interface is drawn…
 
 ```
- Vous ──► Claude Code ──► événements ──► Orchestre (hooks/register.tsx)
-                                            │
-             ┌──────────────────────────────┼──────────────────────────────┐
-             ▼                              ▼                              ▼
-     Dessin de l'interface         Décisions locales               État conservé
-     bandeau, volet, jauge,        garde des commandes,            tours, agents, usage,
-     barres SVG animées            modèle par niveau,              chantiers partagés
-                                   étapes du pilote, CI (gh)       entre sessions
+ You ──► Claude Code ──► events ──► Orchestre (hooks/register.tsx)
+                                        │
+           ┌────────────────────────────┼────────────────────────────┐
+           ▼                            ▼                            ▼
+   Drawing the interface        Local decisions               Stored state
+   band, side panel, gauge,     command guard,                turns, agents, usage,
+   animated SVG bars            model per level,              workstreams shared
+                                pilot steps, CI (gh)          across sessions
 ```
 
-- **Rien ne passe par le modèle pour l'affichage.** Les barres, la jauge et le volet sont dessinés à partir de ce que Claude Code fournit au mod : usage, liste des agents, outils appelés.
-- **Le mod décide, pas le modèle.** Le choix du modèle de chaque sous-agent, le refus d'une commande destructrice et la question de feu vert du pilote sont du code. Le modèle ne peut pas les contourner en le demandant.
-- **La CI est vérifiée par le mod lui-même**, avec `gh run list`, jamais sur la parole du modèle.
+- **Nothing goes through the model for the display.** The bars, gauge and side panel are drawn from what Claude Code gives the mod: usage, the list of agents, the tools called.
+- **The mod decides, not the model.** The choice of model for each sub-agent, the refusal of a destructive command and the pilot's green-light question are code. The model cannot get round them by asking.
+- **CI is checked by the mod itself**, with `gh run list`, never on the model's word.
 
 ## Installation
 
-### Prérequis
+### Requirements
 
-- **Claude Code 2.1.331 ou plus récent.** Une version plus ancienne refuse le mod.
-- **Pour le pilote :** `git` et la [CLI GitHub](https://cli.github.com/) (`gh`), connectée avec `gh auth login`. Ils servent à vérifier la CI.
+- **Claude Code 2.1.331 or later.** An older version refuses the mod.
+- **For the pilot:** `git` and the [GitHub CLI](https://cli.github.com/) (`gh`), signed in with `gh auth login`. They are used to check CI.
 
-### Option 1 : depuis la marketplace GitHub (recommandé)
+### Option 1: from the GitHub marketplace (recommended)
 
-Dans une session Claude Code ouverte dans un terminal :
+In a Claude Code session open in a terminal:
 
 ```
 /plugin install orchestre --marketplace TomTomCoder/orchestre
 ```
 
-Répondez `y` pour ajouter la marketplace, puis choisissez la portée « utilisateur » avec Entrée.
+Answer `y` to add the marketplace, then press Enter to choose the "user" scope.
 
-Ou depuis un shell :
+Or from a shell:
 
 ```bash
 claude plugin install orchestre --marketplace TomTomCoder/orchestre
 ```
 
-**Dans l'application de bureau**, où `/plugin` n'est pas disponible :
-1. Cliquez sur **+** à côté de la saisie, puis **Plugins**.
-2. Choisissez **Add marketplace** et saisissez `TomTomCoder/orchestre`.
-3. Choisissez **Add plugin**, puis **orchestre**.
+**In the desktop app**, where `/plugin` isn't available:
+1. Click **+** next to the input box, then **Plugins**.
+2. Choose **Add marketplace** and enter `TomTomCoder/orchestre`.
+3. Choose **Add plugin**, then **orchestre**.
 
-Pour les mises à jour : `/plugin update`.
+To update: `/plugin update`.
 
-### Option 2 : depuis un dossier (zip ou clone)
+### Option 2: from a folder (zip or clone)
 
-1. Récupérez le code dans `~/.claude/mods/orchestre` :
+1. Put the code in `~/.claude/mods/orchestre`:
    ```bash
    git clone https://github.com/TomTomCoder/orchestre ~/.claude/mods/orchestre
    ```
-2. Déclarez le dossier dans `~/.claude/settings.json`, dans le bloc `env`. Si `CLAUDE_CODE_PLUGIN_DIRS` existe déjà, ajoutez ce dossier à sa valeur au lieu de la remplacer :
+2. Declare the folder in `~/.claude/settings.json`, in the `env` block. If `CLAUDE_CODE_PLUGIN_DIRS` already exists, add this folder to its value rather than replacing it:
    ```json
    {
      "env": {
@@ -95,176 +99,176 @@ Pour les mises à jour : `/plugin update`.
      }
    }
    ```
-3. Relancez Claude Code.
+3. Restart Claude Code.
 
-### Réglage conseillé : autoriser le niveau 2 d'agents
+### Recommended setting: allow level 2 agents
 
-Par défaut, un sous-agent ne peut pas lancer ses propres sous-agents. Pour profiter des trois niveaux, ajoutez cette ligne dans le bloc `env` de `~/.claude/settings.json`, puis relancez Claude Code :
+By default, a sub-agent cannot start sub-agents of its own. To use all three levels, add this line to the `env` block of `~/.claude/settings.json`, then restart Claude Code:
 
 ```json
 "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "2"
 ```
 
-L'onglet « Délégation » du volet vous le rappelle si le réglage manque.
+The side panel's « Délégation » (delegation) tab reminds you if the setting is missing.
 
-### Vérifier l'installation
+### Check the installation
 
-Ouvrez une session et envoyez un message. Le **FIL** apparaît au-dessus de la saisie, avec une barre pour votre tour, et la **jauge** s'affiche dessous. Tapez `/orchestre` : le volet s'ouvre sur l'onglet « Chantiers ».
+Open a session and send a message. The **feed** appears above the input box, with a bar for your turn, and the **gauge** shows underneath. Type `/orchestre`: the side panel opens on the « Chantiers » (workstreams) tab.
 
-## Tutoriel : prise en main en 10 minutes
+## Tutorial: up and running in 10 minutes
 
-### 1. Suivre le travail avec le FIL
+### 1. Follow the work with the feed
 
-Envoyez une demande à Claude. Une barre apparaît pour votre tour :
+Send Claude a request. A bar appears for your turn:
 
-![Les états d'une barre : en cours, terminée, en échec](docs/images/etats-barres.svg)
+![Bar states: running, done, failed](docs/images/bar-states.svg)
 
-- **En cours :** le badge violet affiche l'outil utilisé (« Commande », « Lecture »…) et avance avec le temps. La matrice de points s'illumine derrière lui.
-- **Terminée :** le badge passe au vert, avec une coche et la durée. 100 % s'affiche à côté.
-- **Échec ou interruption :** le badge passe au rouge.
-- **Sous-agents :** chaque sous-agent a sa bande sous la barre du tour, avec son modèle, son action et son temps.
-- **Survol et fermeture :** sur le bureau, la souris sur une ligne affiche le temps écoulé. La croix ✕ retire une ligne.
+- **Running:** the purple badge shows the tool in use (« Commande » for a command, « Lecture » for a read…) and moves forward with time. The dot matrix lights up behind it.
+- **Done:** the badge turns green, with a tick and the duration. 100% appears next to it.
+- **Failed or interrupted:** the badge turns red.
+- **Sub-agents:** each sub-agent has its own band under the turn's bar, with its model, its action and its time.
+- **Hover and close:** on the desktop, hovering over a line shows the elapsed time. The ✕ removes a line.
 
-Les tours finis se rangent dans « Sessions terminées », replié par défaut.
+Finished turns are tucked into « Sessions terminées » (finished sessions), collapsed by default.
 
-### 2. Garder un œil sur la consommation avec la JAUGE
+### 2. Keep an eye on usage with the gauge
 
-Sous la saisie, une ligne affiche :
-- le contexte utilisé et son pourcentage ;
-- le temps et l'usage restants sur la fenêtre de 5 heures ;
-- l'usage sur 7 jours ;
-- le coût estimé au prix de l'API ;
-- la part du cache relue et l'heure du dernier échange.
+Under the input box, a line shows:
+- the context used and its percentage;
+- the time and usage left in the 5-hour window;
+- usage over 7 days;
+- the estimated cost at API prices;
+- the share of the cache that was reused, and the time of the last exchange.
 
-Elle est verte jusqu'à 40 %, orange au-delà, rouge au-delà de 60 %.
+It is green up to 40%, amber above that, and red above 60%.
 
-### 3. Enchaîner avec la carte CAP
+### 3. Carry on with the next-step card
 
-Après chaque réponse, la carte « Et maintenant, on fait quoi ? » propose :
+After each reply, the « Et maintenant, on fait quoi ? » (What now?) card offers four follow-ups:
 
-1. Résume ce qui vient d'être fait en quelques lignes
-2. Quelle est la prochaine étape logique ?
-3. Analyse toutes les sessions et sous-sessions
-4. Analyse toutes les sessions et sous-sessions, et pose-moi des questions progressivement pour chaque session afin de décider et te permettre d'avancer en autonomie
+1. Summarise what has just been done in a few lines
+2. What is the next logical step?
+3. Analyse all sessions and sub-sessions
+4. Analyse all sessions and sub-sessions, and ask me questions one session at a time so I can decide and you can move forward on your own
 
-Un clic, ou les touches **1** à **4**, envoie la piste. **Autre** (touche **5**) permet de taper votre propre suite. La croix ferme la carte et la flèche la replie.
+A click, or keys **1** to **4**, sends the follow-up. « Autre » (other, key **5**) lets you type your own. The ✕ closes the card and the arrow folds it away.
 
-### 4. Confier une tâche au PILOTE
+### 4. Hand a task to the pilot
 
-Tapez `/pilote` suivi de la tâche, par exemple :
+Type `/pilote` followed by the task, for example:
 
 ```
-/pilote Ajoute un export CSV des factures avec ses tests
+/pilote Add a CSV export of invoices, with its tests
 ```
 
-![Le pilote : cadrage, feu vert, puis tests, CI et prod en autonomie](docs/images/pilote.svg)
+![The pilot: scoping, green light, then tests, CI and production on its own](docs/images/pilot.svg)
 
-1. **Cadrage.** Claude analyse le projet et pose toutes ses questions d'un coup : périmètre, commande de tests, branche, déploiement. L'option recommandée vient en premier.
-2. **Feu vert.** Quand le plan est prêt, c'est **le mod**, pas le modèle, qui vous demande comment continuer :
-   - « jusqu'en prod si la CI est verte » ;
-   - « sans la prod » ;
-   - « continuer le cadrage » ;
-   - « planifier pour plus tard », qui range le plan dans l'onglet Chantiers.
-3. **Exécution autonome.** Claude implémente, lance les tests, pousse, attend la CI, puis déploie si vous l'avez autorisé. Il ne pose plus de question et signale chaque étape. Le mod le relance tout seul à la fin de chaque tour.
+1. **Scoping.** Claude analyses the project and asks all its questions at once: scope, test command, branch, deployment. The recommended option comes first.
+2. **Green light.** When the plan is ready, it's **the mod**, not the model, that asks you how to continue:
+   - « jusqu'en prod si la CI est verte » (all the way to production if CI is green);
+   - « sans la prod » (without production);
+   - « continuer le cadrage » (keep scoping);
+   - « planifier pour plus tard » (plan for later), which files the plan in the workstreams tab.
+3. **Autonomous run.** Claude implements, runs the tests, pushes, waits for CI, then deploys if you allowed it. It asks no more questions and reports each step. The mod restarts it automatically at the end of each turn.
 
-Une rangée « Pilote » en haut du bandeau montre l'étape en cours. Le pilote se met en pause après 3 échecs sur une étape, après un tour interrompu (Échap) ou après 3 tours sans rapport. « ▶ Reprendre » relance l'étape en cours, et ✕ éteint le pilote.
+A « Pilote » row at the top of the band shows the current step. The pilot pauses after 3 failures on one step, after an interrupted turn (Esc) or after 3 turns without a report. « ▶ Reprendre » (resume) restarts the current step, and ✕ turns the pilot off.
 
-### 5. Travailler sans interruption avec le mode AUTONOME
+### 5. Work without interruptions in autonomous mode
 
-Hors pilote, certaines commandes demandent votre accord, par exemple `git push`. Cliquez sur la pastille **Autonome** en bas, à côté du sélecteur de modèle : plus aucune approbation ne vous est demandée pour cette session.
+Outside the pilot, some commands ask for your approval, `git push` for instance. Click the **Autonome** chip at the bottom, next to the model picker: you won't be asked for approval again in this session.
 
-- **Restent refusés :** les commandes destructrices (`rm -rf`, `git reset --hard`, `DROP TABLE`, `push --force`…) et les déploiements, qui ne passent que par l'étape prod du pilote.
-- **Qui peut l'activer :** seulement vous. Aucun outil du modèle ne peut toucher ce bouton.
-- **Estimation :** la pastille affiche le temps pendant lequel Claude peut avancer seul, par exemple « Autonome ≈ 2,5 h ».
+- **Still refused:** destructive commands (`rm -rf`, `git reset --hard`, `DROP TABLE`, `push --force`…) and deployments, which only go through the pilot's production step.
+- **Who can turn it on:** only you. No tool available to the model can touch this button.
+- **Estimate:** the chip shows how long Claude can keep going on its own, for example « Autonome ≈ 2,5 h ».
 
-### 6. Organiser les agents en NIVEAUX
+### 6. Organise agents into levels
 
-![Les niveaux d'agents : Opus planifie, un Sonnet par chantier, des exécutants Haiku ou Sonnet](docs/images/niveaux.svg)
+![Agent levels: Opus plans, one Sonnet per workstream, Haiku or Sonnet executors](docs/images/levels.svg)
 
-- **Niveau 0 :** la session principale planifie et délègue un sous-agent par chantier. Son modèle se choisit dans le sélecteur de l'app (Opus conseillé).
-- **Niveau 1 :** un orchestrateur par chantier, Sonnet par défaut. Il découpe son chantier en tâches unitaires.
-- **Niveau 2 :** des exécutants. En mode Auto, c'est Haiku pour une tâche simple, Sonnet pour une tâche complexe (refactorisation, migration, sécurité, consigne longue…).
+- **Level 0:** the main session plans and delegates one sub-agent per workstream. Its model is chosen in the app's model picker (Opus recommended).
+- **Level 1:** one orchestrator per workstream, Sonnet by default. It breaks its workstream down into individual tasks.
+- **Level 2:** executors. In Auto mode, Haiku handles a simple task and Sonnet a complex one (refactoring, migration, security, long instructions…).
 
-Le mod **impose** le modèle au lancement de chaque agent. Dans le volet, onglet **Délégation**, cliquez sur le modèle d'un niveau pour le changer. Ce choix est mémorisé. L'arbre affiche N0, N1 et N2 devant chaque agent. Pour arrêter un agent, utilisez le bouton **Annuler** de sa carte, dans l'onglet **Agents**.
+The mod **enforces** the model each time an agent starts. In the side panel's **Délégation** tab, click a level's model to change it; the choice is remembered. The tree shows N0, N1 and N2 in front of each agent. To stop an agent, use the **Annuler** (cancel) button on its card, in the **Agents** tab.
 
-### 7. Planifier avec les CHANTIERS
+### 7. Plan ahead with workstreams
 
-Tapez `/orchestre` pour ouvrir le volet. L'onglet **Chantiers** est partagé entre toutes vos sessions où le mod tourne :
+Type `/orchestre` to open the side panel. The **Chantiers** (workstreams) tab is shared across all your sessions where the mod is running:
 
-- **En cours d'implémentation :** chaque session apparaît dès son premier message. Elle est marquée inactive après 30 minutes sans activité. « ✓ Terminé » la range.
-- **Prochaines, plan défini :** les plans mis de côté au feu vert du pilote. « ▶ Lancer ici » les reprend dans la session courante.
-- **Prochaines, plan à définir :** ajoutez une idée dans le champ « Nouveau chantier… ». « Cadrer ici » lance son cadrage avec le pilote.
+- **En cours d'implémentation** (in progress): each session appears from its first message. It is marked inactive after 30 minutes without activity. « ✓ Terminé » (done) files it away.
+- **Prochaines, plan défini** (upcoming, plan ready): plans set aside at the pilot's green light. « ▶ Lancer ici » (start here) picks them up in the current session.
+- **Prochaines, plan à définir** (upcoming, plan to scope): add an idea in the « Nouveau chantier… » (new workstream) field. « Cadrer ici » (scope here) starts its scoping with the pilot.
 
-**L'autonomie estimée** s'affiche en tête de l'onglet. Elle prend la plus courte de deux durées : le temps avant d'atteindre votre quota (5 h ou 7 jours, au rythme de consommation récent) et la fin estimée du chantier en cours (d'après la durée moyenne de vos chantiers terminés). Elle vaut 0 h tant que la garde peut vous demander une approbation.
+**The estimated autonomy** appears at the top of the tab. It takes the shorter of two durations: the time before you reach your quota (5 hours or 7 days, at your recent rate of use) and the estimated end of the current workstream (based on the average length of your finished workstreams). It shows 0 h as long as the guard may still ask you for approval.
 
-### 8. Changer de conversation avec le RELAIS
+### 8. Switch conversations with the handover
 
-Quand le contexte se remplit, cliquez sur **⇄ Passer le relais**, ou tapez `/relais`.
+When the context is filling up, click **⇄ Passer le relais** (hand over), or type `/relais`.
 
-1. Claude écrit un fichier de passation `RELAIS-AAAAMMJJ-HHMM.md` : objectif, ce qui est fait, état, prochaines étapes.
-2. La conversation est vidée.
-3. Un message de reprise est préparé dans la saisie : il ne reste qu'à l'envoyer.
+1. Claude writes a handover file, `RELAIS-YYYYMMDD-HHMM.md`: goal, what's done, current state, next steps.
+2. The conversation is cleared.
+3. A message to pick things up again is prepared in the input box: you just have to send it.
 
-L'option **Relais auto** (⚙) déclenche le relais toute seule au-delà d'un seuil de contexte, 40 % par défaut.
+The **Relais auto** option (⚙) triggers the handover on its own above a context threshold, 40% by default.
 
-### 9. Mieux formuler avec le STYLO
+### 9. Phrase things better with the pen
 
-Écrivez votre demande, puis cliquez sur **✎ Améliorer le prompt** : le texte est réécrit en sections (Objectif, Contexte, Contraintes, Méthode, Résultat attendu). **↩ Annuler** rétablit votre texte.
+Write your request, then click **✎ Améliorer le prompt** (improve the prompt): the text is rewritten into sections (goal, context, constraints, method, expected result). **↩ Annuler** (undo) restores your text.
 
-## Référence
+## Reference
 
-### Commandes
+### Commands
 
-| Commande | Effet |
+| Command | Effect |
 |---|---|
-| `/orchestre` | Ouvre ou ferme le volet. |
-| `/pilote` | Active ou désactive le pilote pour la session. |
-| `/pilote <tâche>` | Active le pilote et envoie la tâche en cadrage. |
-| `/relais` | Passe le relais à une nouvelle conversation. |
+| `/orchestre` | Opens or closes the side panel. |
+| `/pilote` | Turns the pilot on or off for the session. |
+| `/pilote <task>` | Turns the pilot on and sends the task for scoping. |
+| `/relais` | Hands over to a new conversation. |
 
-### Pastilles du pied de page
+### Footer chips
 
-**Autonome** et **Pilote** valent pour la session en cours. **Jauge**, **Fil**, **Cap**, **Relais** et **Stylo** activent ou coupent chaque fonction, et ce choix est mémorisé. **⚙** ouvre les réglages avancés : relais automatique et son seuil (de 10 % à 90 %).
+**Autonome** and **Pilote** apply to the current session. **Jauge** (gauge), **Fil** (feed), **Cap** (next step), **Relais** (handover) and **Stylo** (pen) each turn a feature on or off, and the choice is remembered. **⚙** opens the advanced settings: automatic handover and its threshold (from 10% to 90%).
 
-### Onglets du volet
+### Side panel tabs
 
-| Onglet | Contenu |
+| Tab | Contents |
 |---|---|
-| **Chantiers** | Sessions en cours, prochains chantiers, autonomie estimée. |
-| **Agents** | Une carte par agent : statut, durée, contexte, tokens, coût, bouton Annuler. |
-| **Délégation** | Réglage des niveaux et arbre des agents (N0, N1, N2). |
-| **Validations** | Demandes en attente et historique des décisions. |
-| **Usage** | Fenêtres de 5 h et de 7 jours, historique sur 4 semaines, répartition par modèle. |
-| **Projet** | Le fichier `docs/etat-projet.md`, que chaque agent met à jour en fin de tâche (modèle dans `docs/etat-projet.modele.md`). |
+| **Chantiers** (workstreams) | Sessions in progress, upcoming workstreams, estimated autonomy. |
+| **Agents** | One card per agent: status, duration, context, tokens, cost, cancel button. |
+| **Délégation** (delegation) | Level settings and the agent tree (N0, N1, N2). |
+| **Validations** (approvals) | Pending requests and the history of decisions. |
+| **Usage** | 5-hour and 7-day windows, 4-week history, breakdown by model. |
+| **Projet** (project) | The `docs/etat-projet.md` file, which every agent updates at the end of a task (template in `docs/etat-projet.modele.md`). |
 
-### Option du mod : motifs sensibles
+### Mod option: sensitive patterns
 
-L'option **Motifs sensibles** (`sensitivePatterns`) liste les commandes que la garde retient. Ce sont des expressions régulières séparées par `;`, testées sur `Outil: commande`. Par défaut, elle couvre :
-- `git push`, `rm -r` et `rm -f`, `git reset --hard`, `DROP TABLE` et `DROP DATABASE` ;
-- les migrations ;
-- les déploiements (`deploy`, `kubectl apply`, `terraform apply`, `vercel --prod`…) ;
-- les redirections d'écriture, `sed -i` et `tee`.
+The **Motifs sensibles** (sensitive patterns) option, `sensitivePatterns`, lists the commands the guard holds back. They are regular expressions separated by `;`, matched against `Tool: command`. By default it covers:
+- `git push`, `rm -r` and `rm -f`, `git reset --hard`, `DROP TABLE` and `DROP DATABASE`;
+- migrations;
+- deployments (`deploy`, `kubectl apply`, `terraform apply`, `vercel --prod`…);
+- write redirections, `sed -i` and `tee`.
 
-Vider l'option désactive la garde pour toutes les sessions.
+Emptying the option turns the guard off for every session.
 
-## Ce qui coûte des tokens
+## What costs tokens
 
-- **Le relais :** Claude rédige le fichier de passation.
-- **Le pilote :** Claude cadre et travaille, et chaque relance automatique est un message.
-- **Une piste du CAP :** c'est un message normal, comme si vous l'aviez tapé.
-- **Tout le reste est gratuit,** car calculé localement : FIL, jauge, volet, chantiers, estimation, validations, STYLO.
+- **The handover:** Claude writes the handover file.
+- **The pilot:** Claude scopes and works, and every automatic restart is a message.
+- **A next-step follow-up:** it's an ordinary message, as if you had typed it.
+- **Everything else is free,** because it's computed locally: feed, gauge, side panel, workstreams, estimate, approvals, pen.
 
-## Sécurité et limites
+## Security and limitations
 
-- **La garde n'est pas une frontière de sécurité.** Elle repose sur des motifs de texte : une commande cachée dans un script passe. Elle évite les erreurs courantes, pas une intention malveillante.
-- **Mode Autonome et pilote :** les commandes destructrices sont refusées, et un déploiement n'est accepté qu'à l'étape prod, avec une CI constatée verte par le mod.
-- **Usage et coûts :** ce sont des estimations, pas la facture. Les fenêtres de 5 h et de 7 jours ne sont fournies que sur abonnement. L'historique ne couvre que les périodes où le mod tournait.
-- **Estimation d'autonomie :** elle est grossière. Sans historique, le mod suppose 20 points de quota par heure et 1 h par chantier.
-- **Tableau des chantiers :** il est partagé entre sessions sans verrou. Deux écritures dans la même seconde peuvent perdre une mise à jour, qui revient au tour suivant.
-- **Barres animées :** elles existent sur le bureau, VS Code et mobile. Le terminal affiche des barres en texte.
-- **Sons :** ils sont coupés.
+- **The guard is not a security boundary.** It relies on text patterns: a command hidden in a script gets through. It prevents common mistakes, not malicious intent.
+- **Autonomous mode and pilot:** destructive commands are refused, and a deployment is only accepted at the production step, with CI seen to be green by the mod.
+- **Usage and costs:** these are estimates, not the bill. The 5-hour and 7-day windows are only provided on a subscription. The history only covers periods when the mod was running.
+- **Autonomy estimate:** it is rough. With no history, the mod assumes 20 quota points per hour and 1 hour per workstream.
+- **Workstream board:** it is shared across sessions without a lock. Two writes in the same second can lose an update, which comes back on the next turn.
+- **Animated bars:** they exist on the desktop, VS Code and mobile. The terminal shows text bars.
+- **Sounds:** they are switched off.
 
-## Développement
+## Development
 
 ```bash
 git clone https://github.com/TomTomCoder/orchestre
@@ -272,17 +276,17 @@ claude plugin validate orchestre
 claude plugin test orchestre
 ```
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `hooks/register.tsx` | Le moteur : événements, garde, pilote, relais, état. |
-| `hooks/orga.ts`, `hooks/autonomie.ts` | Mode autonome, niveaux d'agents, chantiers, estimation d'autonomie. |
-| `hooks/pilote-lib.ts` | Étapes du pilote, classement des commandes, vérification de la CI. |
-| `hooks/deck-views.tsx`, `hooks/deck-svg.ts` | Bandeau, FIL et barres SVG animées. |
-| `hooks/views.tsx`, `hooks/tabs-*.tsx` | Volet `/orchestre` et ses onglets. |
-| `hooks/*.test.tsx` | Tests (90), lancés par `claude plugin test`. |
+| `hooks/register.tsx` | The engine: events, guard, pilot, handover, state. |
+| `hooks/orga.ts`, `hooks/autonomie.ts` | Autonomous mode, agent levels, workstreams, autonomy estimate. |
+| `hooks/pilote-lib.ts` | Pilot steps, command classification, CI check. |
+| `hooks/deck-views.tsx`, `hooks/deck-svg.ts` | Band, feed and animated SVG bars. |
+| `hooks/views.tsx`, `hooks/tabs-*.tsx` | The `/orchestre` side panel and its tabs. |
+| `hooks/*.test.tsx` | Tests (90), run by `claude plugin test`. |
 
-Les contributions sont bienvenues : ouvrez une issue ou une pull request.
+Contributions are welcome: open an issue or a pull request.
 
 ## Licence
 
-MIT, voir [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

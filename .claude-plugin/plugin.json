@@ -1,7 +1,7 @@
 {
   "name": "orchestre",
   "version": "0.3.2",
-  "description": "Poste de pilotage multi-agents : agents, arbre de délégation, validations, usage, état du projet.",
+  "description": "Multi-agent control room for Claude Code: live feed, agent levels, approvals, usage, autonomous pilot (tests → CI → production) and shared workstreams.",
   "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
