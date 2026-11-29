@@ -117,7 +117,7 @@ Ouvrez une session et envoyez un message. Le **FIL** apparaît au-dessus de la s
 
 Envoyez une demande à Claude. Une barre apparaît pour votre tour :
 
-![Les états d'une barre : en cours, terminée, en échec](docs/images/barres.svg)
+![Les états d'une barre : en cours, terminée, en échec](docs/images/etats-barres.svg)
 
 - **En cours :** le badge violet affiche l'outil utilisé (« Commande », « Lecture »…) et avance avec le temps. La matrice de points s'illumine derrière lui.
 - **Terminée :** le badge passe au vert, avec une coche et la durée. 100 % s'affiche à côté.
