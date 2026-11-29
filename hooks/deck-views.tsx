@@ -11,6 +11,8 @@
  */
 import type { RenderElement } from 'claude-code'
 
+import { fmtHours } from './autonomie'
+import { autonomyOf } from './tabs-chantiers'
 import type { FeatureKey, TurnRow } from '../types'
 import { BAND_H, BAR_HEIGHT, COUNTER_S, agentBandSvg, barSvg } from './deck-svg'
 import {
@@ -601,6 +603,16 @@ export const chipsRow = (t: T, d: Data, act: Actions): RenderElement => {
       ) : (
         <Button key="chip-pilote" plain dimColor onPress={() => void act.togglePilote()}>
           Pilote
+        </Button>
+      )}
+      {/* Mode autonome : propre à la session, déclenché par la personne seulement. */}
+      {d.orga.auto ? (
+        <Button key="chip-auto" variant="primary" onPress={() => void act.toggleAuto()}>
+          {`Autonome ${fmtHours(autonomyOf(d).hours)}`}
+        </Button>
+      ) : (
+        <Button key="chip-auto" plain dimColor onPress={() => void act.toggleAuto()}>
+          Autonome
         </Button>
       )}
       <Button key="chip-gear" plain onPress={() => void act.toggleGear()}>

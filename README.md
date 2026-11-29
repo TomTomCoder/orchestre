@@ -49,7 +49,13 @@ En haut, au plus **la carte CAP** (si la fonction est active). Dessous, la carte
 
 **Pastilles du pied de page** : « Cap », « Fil », « Jauge », « Relais » et « Stylo » s'affichent à côté du modèle ; cliquer sur l'une active ou coupe la fonction (mémorisé). « Pilote » s'y ajoute, mais vaut pour la session seulement. **⚙** ouvre, dans le bandeau, la rangée des réglages avancés : relais automatique et seuil (− et +, de 10 % à 90 %, par pas de 5). Vos choix sont mémorisés.
 
-Il n'y a pas de pastille « Validations » : les appels sensibles restent toujours retenus et validés par la question native.
+Il n'y a pas de pastille « Validations » : hors mode autonome, les appels sensibles restent retenus et validés par la question native.
+
+**AUTONOME** : la pastille « Autonome » (pied de page, ou « Passer en autonome » dans l'onglet Chantiers) coupe la garde « Motifs sensibles » pour la session : plus aucune approbation demandée. Seule la personne peut l'activer (aucun outil du modèle n'y touche). Restent refusées : les commandes destructrices, et les déploiements hors de l'étape prod du pilote. La pastille affiche l'autonomie estimée.
+
+**NIVEAUX D'AGENTS** (onglet « Délégation ») : niveau 0, la session principale, planifie et délègue ; niveau 1, un sous-agent d'orchestration par chantier (Sonnet par défaut) ; niveau 2, des sous-sous-agents d'exécution (Auto : Haiku, Sonnet si la tâche est complexe). Le mod impose le modèle à chaque lancement d'agent ; cliquer sur le modèle d'un niveau le change (mémorisé). Le niveau 2 exige `"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "2"` dans `env` ; le volet le signale s'il manque. Le modèle du niveau 0 se choisit dans le sélecteur de l'app.
+
+**CHANTIERS** (onglet par défaut du volet) : sessions en cours d'implémentation (toutes les sessions où le mod tourne, marquées inactives après 30 min), prochains chantiers au plan défini (« Planifier pour plus tard » au feu vert du pilote, puis « ▶ Lancer ici »), prochains chantiers au plan à définir (champ « Nouveau chantier », puis « Cadrer ici »). En tête : l'**autonomie estimée** en heures, la plus courte entre le quota (5 h ou 7 j, au rythme de consommation récent) et la fin estimée du chantier en cours (durée moyenne des chantiers terminés) ; 0 h tant que la garde peut demander.
 
 ## Ce qui coûte des tokens
 

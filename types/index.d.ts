@@ -127,7 +127,7 @@ export type Limit = { kind: string; pct: number; resetsAt?: number }
 
 export type UiState = {
   isOpen: boolean
-  tab: 'agents' | 'tree' | 'queue' | 'usage' | 'project'
+  tab: 'chantiers' | 'agents' | 'tree' | 'queue' | 'usage' | 'project'
   expanded: string[]
   collapsed: string[]
   confirmKill?: string
@@ -135,6 +135,33 @@ export type UiState = {
 }
 
 export type ProjectView = { text: string; mtime: number; error?: string }
+
+// ---- Hiérarchie des agents et chantiers ------------------------------------------------
+
+/** Modèle imposé à un niveau ; `auto` (niveau 2) : haiku, ou sonnet si la tâche est complexe. */
+export type LevelModel = 'opus' | 'sonnet' | 'haiku' | 'auto'
+
+/** Réglage des niveaux, choisi depuis l'interface (conservé d'une session à l'autre). */
+export type Levels = { isOn: boolean; n1: LevelModel; n2: LevelModel }
+
+/** Ce que le moteur dit de la session : modèle principal et profondeur de délégation permise. */
+export type EngineFacts = { mainModel?: string; depth?: number }
+
+export type ChantierStatus = 'a-definir' | 'planifie' | 'en-cours' | 'fini'
+
+/** Un chantier du tableau partagé entre sessions ($.store). */
+export type Chantier = {
+  id: string
+  title: string
+  status: ChantierStatus
+  plan?: string
+  /** Session qui le porte (8 premiers caractères). */
+  session?: string
+  start?: number
+  end?: number
+  /** Dernière activité. */
+  at: number
+}
 
 declare module 'claude-code' {
   interface PluginState {
@@ -160,6 +187,11 @@ declare module 'claude-code' {
       blink: Shaped<boolean>
       /** Pilote automatique de la session (cadrage, puis tests locaux → CI → prod en autonomie). */
       pilote: Shaped<Pilote>
+      /** Mode autonome de la session : la garde « Motifs sensibles » ne pose plus de question. */
+      auto: Shaped<boolean>
+      levels: Shaped<Levels>
+      facts: Shaped<EngineFacts>
+      chantiers: Shaped<Chantier[]>
     }
   }
 }

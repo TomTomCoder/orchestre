@@ -107,6 +107,7 @@ test("le panneau montre l'arbre Sonnet → Haiku et le % de contexte, sur chaque
   await clock.advance(2000) // un tick relève les agents
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'tab-agents' }) // le volet s'ouvre sur « Chantiers »
     const gauge = await ui.find({ text: /contexte/ })
     expect(gauge?.text).toContain('70')
     await ui.press({ key: 'tab-tree' })
@@ -245,6 +246,7 @@ test('un agent terminé survit à un rechargement, avec sa session', async ($, o
   agents = [] // le moteur l'a oublié
   await start($) // rechargement : le module repart, le stockage reste
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab-agents' })
   expect((await ui.find({ type: 'Text', text: /chantier-api/ }))?.text).toContain('chantier-api')
   expect((await ui.find({ type: 'Text', text: /session abcdef12/ }))?.text).toContain('abcdef12')
   await ui.unmount()
@@ -317,6 +319,7 @@ test("un agent d'une session précédente revient depuis le stockage", async ($,
   engine(on, () => [], { recs: [old] })
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab-agents' })
   expect((await ui.find({ type: 'Text', text: /ancien-agent/ }))?.text).toContain('ancien-agent')
   await ui.unmount()
 })

@@ -6,6 +6,8 @@ import { agentsTab, treeTab } from './tabs-agents'
 import { FALLBACK_COLUMNS, capCard, chipsRow, filRows, gearRow, jaugeRow, toolsRow } from './deck-views'
 import { piloteRow } from './pilote-views'
 import { queueTab } from './tabs-queue'
+import { autonomyOf, chantiersTab } from './tabs-chantiers'
+import { fmtHours } from './autonomie'
 import { projectTab, usageTab, windowGauge } from './tabs-usage'
 import type { Actions, Data, T } from './tab-types'
 
@@ -14,6 +16,7 @@ export type { Actions } from './tab-types'
 type Dollar = EngineInterface
 
 const TABS: { id: UiState['tab']; label: string }[] = [
+  { id: 'chantiers', label: 'Chantiers' },
   { id: 'agents', label: 'Agents' },
   { id: 'tree', label: 'Délégation' },
   { id: 'queue', label: 'Validations' },
@@ -86,8 +89,11 @@ export function pane($: Dollar, e: RenderInput, d: Data, act: Actions): RenderEl
   const { Box, Text, Button } = t
   const asks = d.queue.filter(r => r.status === 'pending').length
   const count = (s: string) => d.recs.filter(r => r.status === s).length
+  const auto = autonomyOf(d)
   const body =
-    d.ui.tab === 'agents'
+    d.ui.tab === 'chantiers'
+      ? chantiersTab(t, d, act)
+      : d.ui.tab === 'agents'
       ? agentsTab(t, d, act)
       : d.ui.tab === 'tree'
         ? treeTab(t, d, act)
@@ -111,6 +117,7 @@ export function pane($: Dollar, e: RenderInput, d: Data, act: Actions): RenderEl
         {windowGauge(t, d, 'five_hour', 'current')}
         {windowGauge(t, d, 'seven_day', 'weekly')}
         <Text dimColor size="caption">Coûts estimés, hors facturation.</Text>
+        <Text size="caption">{`Autonomie : ${auto.hours > 0 ? fmtHours(auto.hours) : '0 h'} (${auto.why})`}</Text>
       </Box>
       <Box gap={1} flexWrap="wrap">
         {TABS.map(tab => (

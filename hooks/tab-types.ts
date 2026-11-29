@@ -1,5 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
+import type { Orga, OrgaActions } from './orga'
+
 import type {
   Cap,
   Ctx,
@@ -49,10 +51,12 @@ export type Data = {
   session: string
   /** Pilote automatique de la session. */
   pilote: Pilote
+  /** Mode autonome, niveaux d'agents et chantiers partagés entre sessions. */
+  orga: Orga
 }
 
 /** Ce que les boutons déclenchent. Implémenté par `actions($)` dans register.tsx. */
-export type Actions = {
+export type Actions = OrgaActions & {
   // ---- panneau et validations ----
   setTab: (tab: UiState['tab']) => Promise<unknown>
   toggle: (key: string, list: 'expanded' | 'collapsed') => Promise<unknown>

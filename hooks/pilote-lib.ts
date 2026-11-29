@@ -110,6 +110,7 @@ export const LAUNCH_OPTIONS = [
   'Oui, jusqu’en prod si la CI est verte (Recommandé)',
   'Oui, mais sans la prod',
   'Non, continuer le cadrage',
+  'Planifier pour plus tard',
 ] as const
 
 export const applyLaunch = (p: Pilote, answer: string | undefined): Outcome => {
@@ -124,6 +125,12 @@ export const applyLaunch = (p: Pilote, answer: string | undefined): Outcome => {
       note: 'Exécution autonome lancée.',
     }
     return { next, text: `Lancement validé par l’utilisateur.\n${autonomyRule(next)}` }
+  }
+  if (answer === LAUNCH_OPTIONS[3]) {
+    return {
+      next: { ...PILOTE_OFF },
+      text: 'L’utilisateur garde ce plan pour plus tard : le mod l’a rangé dans le tableau des chantiers (plan défini). Arrête-toi ici et confirme-le en une phrase.',
+    }
   }
   const why = answer ? `L’utilisateur a répondu « ${answer} »` : 'La question a été fermée sans réponse'
   return { next: p, text: `${why} : le cadrage continue. Complète tes questions, puis rappelle le pilote avec « cadrage_fini ».` }

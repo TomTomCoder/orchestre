@@ -16,6 +16,7 @@ import {
   type Node,
 } from './lib'
 import type { Actions, Data, T } from './tab-types'
+import { levelsBox } from './tabs-chantiers'
 
 const FAMILY = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', autre: 'Autre' } as const
 
@@ -129,7 +130,7 @@ const node = (t: T, d: Data, act: Actions, n: Node, depth: number, label: string
       </Box>
       {!isFolded &&
         n.children.map(c =>
-          node(t, d, act, c, depth + 1, `${FAMILY[c.rec?.family ?? 'autre']} · ${clip(c.rec?.name ?? '', 32)}`),
+          node(t, d, act, c, depth + 1, `N${depth + 1} · ${FAMILY[c.rec?.family ?? 'autre']} · ${clip(c.rec?.name ?? '', 32)}`),
         )}
     </Box>
   )
@@ -141,9 +142,10 @@ export const treeTab = (t: T, d: Data, act: Actions): RenderElement => {
 
   return (
     <Box flexDirection="column" gap={1}>
+      {levelsBox(t, d, act)}
       <Text bold size="heading">Arbre de délégation</Text>
       <Box flexDirection="column" borderStyle="round" borderDimColor padding={1}>
-        {node(t, d, act, tree, 0, 'Opus · session principale')}
+        {node(t, d, act, tree, 0, `N0 · ${d.orga.facts.mainModel ?? 'session principale'}`)}
       </Box>
       {d.recs.length === 0 && <Text dimColor>Aucune délégation.</Text>}
     </Box>

@@ -63,6 +63,7 @@ import {
 } from './lib'
 import { jaugeText } from './deck-views'
 import { band, hint, modes, pane } from './views'
+import { isAutoOn, loadOrga, markSelf, onMainTurn, orgaActions, orgaSections, startOrga, withLevel } from './orga'
 import type { Actions, Data } from './tab-types'
 
 // Valeurs lues par le dessin. Change l'étiquette `shape` quand la forme d'une valeur change.
@@ -79,7 +80,7 @@ const blinkAtom = atom({ plugin: 'orchestre', key: 'blink' } as const, false, { 
 const projectAtom = atom({ plugin: 'orchestre', key: 'project' } as const, { text: '', mtime: 0 } as ProjectView, { shape: 'orchestre-1' })
 const uiAtom = atom(
   { plugin: 'orchestre', key: 'ui' } as const,
-  { isOpen: false, tab: 'agents', expanded: [], collapsed: [] } as UiState,
+  { isOpen: false, tab: 'chantiers', expanded: [], collapsed: [] } as UiState,
   { shape: 'orchestre-1' },
 )
 // Bandeau (ex-cockpit).
@@ -125,6 +126,7 @@ async function load($: EngineInterface): Promise<Data> {
     blink: await read($, blinkAtom),
     session,
     pilote: await read($, piloteAtom),
+    orga: await loadOrga($),
   }
 }
 
@@ -599,6 +601,7 @@ const actions = ($: Dollar): Actions => ({
     await setDeck($, { lastDraft: undefined })
   },
   relay: () => startRelay($),
+  ...orgaActions($, task => launchTask($, task)),
 })
 
 // ---- démarrage ---------------------------------------------------------------------
@@ -682,6 +685,13 @@ const togglePilote = async ($: Dollar): Promise<string> => {
   return text
 }
 
+/** Active le pilote (s'il ne l'est pas) puis envoie la tâche, qui part en cadrage. */
+const launchTask = async ($: Dollar, task: string) => {
+  const p = await read($, piloteAtom)
+  if (!p.isOn) await togglePilote($)
+  $.clock.after(FINISH_DELAY_MS, () => void $.prompt.submit({ text: task }))
+}
+
 /** Pause ou reprise ; une reprise en autonomie relance Claude sur l'étape en cours. */
 const pausePilote = async ($: Dollar) => {
   const p = await read($, piloteAtom)
@@ -713,8 +723,12 @@ const servePilote = async ($: Dollar, input: Record<string, unknown>): Promise<s
   if (!p.isOn) return 'Pilote inactif : continue normalement.'
   if (input.action === 'cadrage_fini') {
     if (p.step !== 'cadrage') return 'Le cadrage est déjà terminé : continue l’exécution.'
-    const out = applyLaunch(p, await askLaunch($, String(input.resume ?? '')))
+    const plan = String(input.resume ?? '')
+    const answer = await askLaunch($, plan)
+    const out = applyLaunch(p, answer)
     await setPilote($, out.next)
+    if (answer === LAUNCH_OPTIONS[3]) await markSelf($, { plan, status: 'planifie' })
+    else if (out.next.step !== 'cadrage') await markSelf($, { plan, status: 'en-cours' })
     return out.text
   }
   const report: Report = {
@@ -725,7 +739,10 @@ const servePilote = async ($: Dollar, input: Record<string, unknown>): Promise<s
   const ci = report.etape === 'ci' && report.statut === 'ok' ? await ciStatus($) : undefined
   const out = applyReport(p, report, ci)
   await setPilote($, out.next)
-  if (out.next.step === 'fini' && p.step !== 'fini') ding($, 'done')
+  if (out.next.step === 'fini' && p.step !== 'fini') {
+    ding($, 'done')
+    await markSelf($, { status: 'fini', end: await $.clock.now() })
+  }
   if (out.next.isPaused && !p.isPaused) ding($, 'alert')
   return out.text
 }
@@ -737,11 +754,14 @@ const servePilote = async ($: Dollar, input: Record<string, unknown>): Promise<s
  */
 const piloteGate = async ($: Dollar, tool: string, input: Record<string, unknown>): Promise<{ deny: string } | 'skip' | undefined> => {
   const p = await read($, piloteAtom)
-  if (!isAutonomous(p)) return undefined
-  if (tool === 'AskUserQuestion') return { deny: 'Pilote autonome : pas de question. Décide selon les réponses du cadrage.' }
+  const isPiloting = isAutonomous(p)
+  // Mode autonome (bouton de la personne, jamais du modèle) : mêmes règles que le pilote, sans le refus des questions.
+  if (!isPiloting && !(await isAutoOn($))) return undefined
+  if (isPiloting && tool === 'AskUserQuestion') return { deny: 'Pilote autonome : pas de question. Décide selon les réponses du cadrage.' }
   const command = tool === 'Bash' ? String(input.command ?? '') : ''
   const kind = classify(command)
-  if (kind === 'destructive') return { deny: 'Pilote autonome : commande destructrice refusée. Trouve une autre voie.' }
+  if (kind === 'destructive') return { deny: 'Mode autonome : commande destructrice refusée. Trouve une autre voie.' }
+  if (kind === 'deploy' && !isPiloting) return { deny: 'Mode autonome : déploiement seulement par le pilote (étape prod, CI verte).' }
   if (kind === 'deploy') {
     if (p.step !== 'prod' || !p.isProdAllowed) {
       return { deny: `Pilote : déploiement refusé à l’étape « ${p.step} »${p.isProdAllowed ? '' : ' (prod non autorisée au cadrage)'}.` }
@@ -800,6 +820,7 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     await start($)
+    await startOrga($)
 
     return next(e)
   })
@@ -810,9 +831,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: PILOTE_COMMAND }, async ($, e) => {
     const task = (e.args ?? '').trim()
     if (!task) return { text: await togglePilote($) }
-    const p = await read($, piloteAtom)
-    if (!p.isOn) await togglePilote($)
-    $.clock.after(FINISH_DELAY_MS, () => void $.prompt.submit({ text: task }))
+    await launchTask($, task)
     return { text: 'Pilote activé : la tâche part en cadrage.' }
   })
 
@@ -846,6 +865,7 @@ export const register: Register = (on, options) => {
       }
       const turns = await read($, turnsAtom)
       await saveTurns($, pruneRows([...turns.filter(r => r.id !== row.id), row], at))
+      await onMainTurn($, e.text || lastPrompt)
     } catch (err) {
       $.ui.log(`orchestre : début de tour non enregistré (${String(err)})`, { to: 'debug' })
     }
@@ -889,7 +909,7 @@ export const register: Register = (on, options) => {
   })
 
   on('agent.spawn', async ($, e, next) => {
-    const ran = await next(e)
+    const ran = await next(await withLevel($, e))
     if (ran.agentId) tasks.set(ran.agentId, e.prompt)
     void refresh($)
 
@@ -934,7 +954,9 @@ export const register: Register = (on, options) => {
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
 
-    return { sections: [...r.sections, { id: 'orchestre:etat-projet', text: PROMPT_RULE, scope: 'session' as const }] }
+    return {
+      sections: [...r.sections, { id: 'orchestre:etat-projet', text: PROMPT_RULE, scope: 'session' as const }, ...(await orgaSections($))],
+    }
   })
 
   // Un seul bandeau : le dessin décide quoi montrer (validations, jauge, fil, CAP, roue...).
