@@ -192,3 +192,15 @@ test('pilote : « Planifier pour plus tard » range le plan dans « plan défini
   expect(await ui.find({ key: `ch-go-session:abcdef12` })).toBeDefined()
   await ui.unmount()
 })
+
+test('chantiers : une notification ne donne pas son titre au chantier, le premier vrai message si', async ($, on) => {
+  world(on)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  await start($)
+  await $.turn.start({ text: '<task-notification>agent fini</task-notification>', turnId: 't0' })
+  await $.turn.start({ text: 'Refonte du tableau de bord', turnId: 't1' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /Notification de tâche/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Refonte du tableau de bord/ })).toBeDefined()
+  await ui.unmount()
+})

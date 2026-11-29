@@ -1,13 +1,12 @@
 /**
- * Dessin SVG pur de la barre d'une ligne du FIL (bureau, VS Code, mobile), calqué sur la vidéo de
- * référence : piste sombre arrondie, remplissage en grain pointillé (clairsemé à gauche, dense près de
- * la pastille), quelques points blancs qui scintillent, pastille ronde au bout du remplissage.
- * Le remplissage avance avec le temps écoulé tant que la tâche tourne, puis passe à 100 % en vert.
- * En cours, le grain scintille et un reflet discret balaie la barre (CSS interne) ; fini ou échec, tout
- * est figé. Aucune dépendance au moteur : testable seul.
+ * Dessin SVG pur des barres du FIL (bureau, VS Code, mobile), rendu du Web Component `<dot-progress>` :
+ * piste claire arrondie, voile dégradé, matrice de points qui scintille (plus dense vers le front),
+ * étincelles blanches, badge à halo dont le bord droit suit la progression. L'app interdit les scripts
+ * dans ses images : le composant ne peut pas tourner tel quel, son rendu est donc refait en SVG + CSS.
+ * Aussi : les bandes des sous-agents (`agentBandSvg`). Aucune dépendance au moteur : testable seul.
  *
- * IMPORTANT : le SVG porte sa largeur et sa hauteur réelles (600 × 24) et garde ses proportions. Sans
- * cela, l'app l'étire à toute la hauteur disponible (barre géante, pastille écrasée).
+ * IMPORTANT : le SVG porte sa largeur et sa hauteur réelles et garde ses proportions. Sans cela, l'app
+ * l'étire à toute la hauteur disponible.
  */
 
 import { fmtDur } from './deck-lib'
@@ -26,59 +25,36 @@ export type BarOptions = {
   ratio?: number
 }
 
-/** Teintes du remplissage selon l'état. */
-// Mesurées sur la vidéo de référence : violet saturé, vert franc ; texte blanc sur toutes les pastilles.
+/** Teintes des bandes de sous-agents (inchangées). */
 const FILL: Record<BarStatus, string> = { done: '#1FA34A', running: '#8B6CF6', failed: '#E24B4A' }
-const PILL_TEXT: Record<BarStatus, string> = { done: '#fff', running: '#fff', failed: '#fff' }
+
+/**
+ * Barres du FIL : rendu et animations repris du mod `dot-progress` (matrice de points révélée par un
+ * masque jusqu'au badge, carrés qui s'illuminent en SMIL, badge à halo flou), avec la courbe du
+ * composant `<dot-progress>` calée sur le temps écoulé et une source figée (pas de clignotement).
+ */
+/** Couleurs du composant (piste sombre, comme la démo). */
+const PALETTE: Record<BarStatus | 'track', string> = { running: '#7c5cff', done: '#22c55e', failed: '#ef4444', track: '#26262b' }
 
 /** Largeur par défaut (px) quand l'appelant n'en donne pas. */
 const DEFAULT_W = 600
-export const BAR_HEIGHT = 28
+export const BAR_HEIGHT = 26
 const VIEW_H = BAR_HEIGHT
-const RADIUS = 14
-/** Pastille pleine hauteur, comme la référence. */
-const PILL_H = BAR_HEIGHT
-const PILL_PAD = 36
-const CHAR_W = 8
-const PILL_MIN_W = 40
-/** Remplissage en cours : part de départ, part maximale, et temps (ms) pour s'en approcher. */
-const START_RATIO = 0.18
-const MAX_RATIO = 0.94
-const EASE_MS = 90_000
-/** Points blancs qui scintillent dans le grain. */
-const SPARKLES = 7
-
-/** Échappe les caractères réservés du XML (texte et attributs). */
-export const escapeXml = (s: string): string =>
-  // Les caractères de contrôle (ex. ESC venu d'une sortie de terminal) rendraient le XML invalide.
-  s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
-/** Part remplie : 100 % fini ; sinon elle avance vite au début puis ralentit, sans jamais finir seule. */
-export const fillRatio = (status: BarStatus, elapsedMs = 0): number =>
-  status === 'done'
-    ? 1
-    : START_RATIO + (MAX_RATIO - START_RATIO) * (1 - Math.exp(-Math.max(0, elapsedMs) / EASE_MS))
-
-/**
- * Animations CSS (en cours seulement), aussi discrètes que la vidéo de référence : le grain scintille à
- * peine (deux couches en alternance), les points blancs respirent lentement ; pas de reflet qui balaie.
- */
-const ANIMATIONS = `<style>
-.g1{animation:tw 1.6s steps(2,end) infinite}
-.g2{animation:tw 1.6s steps(2,end) infinite;animation-delay:-.8s}
-.sp{animation:sp 2.4s ease-in-out infinite}
-@keyframes tw{0%,100%{opacity:.95}50%{opacity:.75}}
-@keyframes sp{0%,100%{opacity:.35}50%{opacity:.9}}
-</style>`
-
-/** Points blancs sur l'axe de la barre, rares (2 ou 3 sur une barre, comme la vidéo), avant la pastille. */
-const SPARK_STEP = 150
-const sparkles = (endX: number, live: boolean): string =>
-  Array.from({ length: Math.min(SPARKLES, Math.floor((endX - 30) / SPARK_STEP)) }, (_, i) => {
-    const delay = live ? ` style="animation-delay:-${(i * 0.9).toFixed(2)}s"` : ''
-    return `<circle class="${live ? 'sp' : ''}" cx="${70 + i * SPARK_STEP}" cy="${VIEW_H / 2}" r="1.6" fill="#fff"${delay} opacity="0.8"/>`
-  }).join('')
-
+/** Matrice : carrés de 3 px au pas de 4,5 px ; 12 % de carrés blancs, 30 % qui s'illuminent. */
+const CELL = 3
+const STEP = 4.5
+const BRIGHT = 0.12
+const TWINKLE = 0.3
+/** Badge : largeur = texte × 7,9 + 30 (46 avec la coche), texte en 600 12,5 px. */
+const BADGE_CHAR_W = 7.9
+const BADGE_EXTRA = 30
+const BADGE_EXTRA_CHECK = 46
+/** Mode auto du composant : 10 + 82 × (1 − e^(−t/6 s)) %. */
+const START_RATIO = 0.1
+const MAX_RATIO = 0.92
+const EASE_MS = 6_000
+/** Durée de l'approche animée vers 92 % (≈ 5 constantes de temps). */
+const APPROACH_MS = 5 * EASE_MS
 /** Grain pixel pseudo-aléatoire (stable) sur une tuile de 24 × 24 : plus proche du bruit de la vidéo qu'une grille. */
 const GRAIN_TILE = 24
 /** Bruit déterministe dans [0, 1) (hachage sinus classique) : même grain à chaque dessin. */
@@ -192,66 +168,117 @@ export const agentBandSvg = (o: AgentBandOptions & { index?: number }): string =
 
 const clipChars = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.max(1, n - 2))}…)` : s)
 
-/** Durée (s) de la glissade CSS d'une barre en cours, de sa place au premier dessin jusqu'à MAX_RATIO. */
-const DRIFT_S = Math.round((EASE_MS * 2) / 1000)
+/** Échappe les caractères réservés du XML (texte et attributs). */
+export const escapeXml = (s: string): string =>
+  // Les caractères de contrôle (ex. ESC venu d'une sortie de terminal) rendraient le XML invalide.
+  s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** Part remplie : 100 % fini ; sinon la courbe du mode auto (10 % → 92 %, sans jamais finir seule). */
+export const fillRatio = (status: BarStatus, elapsedMs = 0): number =>
+  status === 'done'
+    ? 1
+    : START_RATIO + (MAX_RATIO - START_RATIO) * (1 - Math.exp(-Math.max(0, elapsedMs) / EASE_MS))
+
+/** Bruit déterministe propre à une barre (graine) : même dessin à chaque appel, donc source stable. */
+const rnd = (seed: number) => {
+  let i = 0
+  return () => noise(seed * 7919 + (i += 1))
+}
+const seedOf = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 100_003, 7)
+
+/** Matrice sur toute la piste ; le masque n'en montre que la partie remplie. */
+const dotMatrix = (W: number, color: string, seed: number): string => {
+  const r = rnd(seed)
+  const cols = Math.floor((W - 8) / STEP)
+  const rows = Math.floor((VIEW_H - 6) / STEP)
+  const ox = (W - (cols * STEP - (STEP - CELL))) / 2
+  const oy = (VIEW_H - (rows * STEP - (STEP - CELL))) / 2
+  const out: string[] = []
+  for (let c = 0; c < cols; c++) {
+    const x = ox + c * STEP
+    const p = x / W
+    const density = 0.42 + 0.5 * p * p
+    for (let k = 0; k < rows; k++) {
+      if (r() > density) continue
+      const y = oy + k * STEP
+      const fill = r() < BRIGHT ? '#fff' : color
+      const a = (0.25 + 0.75 * p).toFixed(2)
+      const head = `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${CELL}" height="${CELL}" fill="${fill}" opacity="${a}"`
+      if (r() < TWINKLE) {
+        // Carré qui s'éteint puis s'illumine (SMIL), chacun à son rythme.
+        const dur = (1 + r() * 2.6).toFixed(2)
+        const begin = (-r() * 3).toFixed(2)
+        out.push(`${head}><animate attributeName="opacity" values="${a};0.05;1;${a}" keyTimes="0;0.45;0.55;1" dur="${dur}s" begin="${begin}s" repeatCount="indefinite"/></rect>`)
+      } else out.push(`${head}/>`)
+    }
+  }
+  return out.join('')
+}
+
+/** Position du badge (bord droit au front de progression, borné à la piste). */
+const badgeLeft = (ratio: number, W: number, bw: number) => Math.max(0, Math.min(W - bw, ratio * W - bw))
 
 /**
- * Barre complète : `<svg ... width="W" height="28">…</svg>`, dessinée à sa taille réelle.
+ * Approche animée (SMIL, valeurs échantillonnées sur la courbe du composant) du badge et du bord du
+ * masque, du premier dessin jusqu'à la fin de l'approche ; figée ensuite (`fill="freeze"`).
+ */
+const FRAMES = 12
+const approach = (fromMs: number, durS: number, W: number, bw: number) => {
+  const lefts = Array.from({ length: FRAMES + 1 }, (_, i) => badgeLeft(fillRatio('running', fromMs + (i / FRAMES) * durS * 1000), W, bw))
+  const times = lefts.map((_, i) => (i / FRAMES).toFixed(3)).join(';')
+  const timing = `keyTimes="${times}" dur="${durS}s" fill="freeze"`
+  return {
+    badge: `<animateTransform attributeName="transform" type="translate" values="${lefts.map(l => `${l.toFixed(1)} 0`).join(';')}" ${timing}/>`,
+    edge: (attr: string) => `<animate attributeName="${attr}" values="${lefts.map(l => (l + bw / 2).toFixed(1)).join(';')}" ${timing}/>`,
+  }
+}
+
+/**
+ * Barre complète : `<svg ... width="W" height="26">…</svg>`, à sa taille réelle. À dessiner dans un cadre
+ * interactif (`isInteractive`) : les animations SMIL n'y tournent que là.
  *
- * En cours (sans `ratio`) : la pastille et le remplissage avancent par une animation CSS (glissade vers
- * MAX_RATIO), pas en redessinant. L'appelant garde la même source d'un rafraîchissement à l'autre
- * (voir `stableBar` dans deck-views) : une source qui change fait recharger l'image, qui clignote.
+ * En cours (sans `ratio`) : le badge et le masque suivent la courbe du composant à partir du temps écoulé
+ * au premier dessin. L'appelant garde la même source d'un rafraîchissement à l'autre (voir `stableBar`) :
+ * une source qui change fait recharger l'image, qui clignote. Terminé : piste pleine, coche et durée.
  */
 export const barSvg = (o: BarOptions): string => {
-  const VIEW_W = Math.max(120, Math.round(o.width ?? DEFAULT_W))
-  const live = o.status === 'running'
-  const color = FILL[o.status]
+  const W = Math.max(120, Math.round(o.width ?? DEFAULT_W))
+  const H = VIEW_H
+  const color = PALETTE[o.status]
+  const isDone = o.status === 'done'
+  const isFull = o.status !== 'running'
+  const text = isDone ? o.label.replace(/^✓\s*/, '') : o.label
+  const bw = Math.min(W, Math.round(text.length * BADGE_CHAR_W + (isDone ? BADGE_EXTRA_CHECK : BADGE_EXTRA)))
   const ratio = o.ratio === undefined ? fillRatio(o.status, o.elapsedMs) : Math.max(0, Math.min(1, o.ratio))
-  const pillW = Math.min(VIEW_W, Math.max(PILL_MIN_W, Math.round(PILL_PAD + o.label.length * CHAR_W)))
-  // Pastille centrée sur la progression (bornée à la barre) ; le grain s'arrête sous son milieu.
-  const pillX = Math.max(0, Math.min(VIEW_W - pillW, Math.round(VIEW_W * ratio - pillW / 2)))
-  const fillW = Math.round(pillX + pillW / 2)
-  const pillY = (VIEW_H - PILL_H) / 2
-  // Distance de glissade : jusqu'à MAX_RATIO, sans que la pastille sorte de la barre.
-  const maxX = Math.max(pillX, Math.min(VIEW_W - pillW, Math.round(VIEW_W * MAX_RATIO - pillW / 2)))
-  const dx = live && o.ratio === undefined ? maxX - pillX : 0
-  // Le remplissage part de -dx pour couvrir le début de la barre même une fois glissé de dx.
-  const fillX = -dx
-  const fillLen = fillW + dx
-  // Ids propres à chaque barre : si l'app insère plusieurs SVG dans la même page, des ids communs
-  // feraient prendre à toutes les barres le masque (donc la largeur) de la première.
-  const id = `${o.status}-${VIEW_W}-${fillW}`
-  const drift = dx > 0 ? ' class="dr"' : ''
-
-  const grain = (cls: string, opacity: number) =>
-    `<rect class="${cls}" x="${fillX}" width="${fillLen}" height="${VIEW_H}" fill="url(#dots-${id})" mask="url(#fade-${id})" opacity="${opacity}"/>`
+  const left = isFull ? W - bw : badgeLeft(ratio, W, bw)
+  const edge = isFull ? W : left + bw / 2
+  const moving = o.status === 'running' && o.ratio === undefined
+  const anim = moving ? approach(o.elapsedMs ?? 0, Math.max(1, Math.round((APPROACH_MS - (o.elapsedMs ?? 0)) / 1000)), W, bw) : undefined
+  const uid = `${o.status}${W}${Math.round(edge)}`
+  const check = isDone
+    ? `<path d="M14 ${H / 2}l3.5 3.5 7-7.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
+    : ''
 
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${VIEW_W}" height="${VIEW_H}" viewBox="0 0 ${VIEW_W} ${VIEW_H}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
     `<title>${escapeXml(o.title)}</title>` +
-    (live ? ANIMATIONS : '') +
-    (dx > 0 ? `<style>.dr{animation:dr ${DRIFT_S}s cubic-bezier(.2,.6,.3,1) forwards}@keyframes dr{to{transform:translateX(${dx}px)}}</style>` : '') +
     `<defs>` +
-    `<pattern id="dots-${id}" width="${GRAIN_TILE}" height="${GRAIN_TILE}" patternUnits="userSpaceOnUse">` +
-    grainTile(color) +
-    `</pattern>` +
-    // Vidéo : presque noir à gauche (blocs épars), grille dense et vive juste avant la pastille.
-    `<linearGradient id="ramp-${id}" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/>` +
-    `<stop offset=".6" stop-color="#fff" stop-opacity=".4"/><stop offset="1" stop-color="#fff" stop-opacity="1"/></linearGradient>` +
-    `<mask id="fade-${id}"><rect x="${fillX}" width="${fillLen}" height="${VIEW_H}" fill="url(#ramp-${id})"/></mask>` +
-    `<clipPath id="fill-${id}"><rect x="${fillX}" width="${fillLen}" height="${VIEW_H}" rx="${RADIUS}"/></clipPath>` +
-    `<clipPath id="track-${id}"><rect width="${VIEW_W}" height="${VIEW_H}" rx="${RADIUS}"/></clipPath>` +
+    `<linearGradient id="g${uid}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${edge}">${anim ? anim.edge('x2') : ''}` +
+    `<stop offset="0" stop-color="#fff" stop-opacity="0.35"/><stop offset="1" stop-color="#fff" stop-opacity="1"/></linearGradient>` +
+    `<mask id="m${uid}"><rect height="${H}" rx="${H / 2}" fill="url(#g${uid})" width="${edge}">${anim ? anim.edge('width') : ''}</rect></mask>` +
+    `<clipPath id="c${uid}"><rect width="${W}" height="${H}" rx="${H / 2}"/></clipPath>` +
+    `<filter id="s${uid}" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="4"/></filter>` +
     `</defs>` +
-    `<rect width="${VIEW_W}" height="${VIEW_H}" rx="${RADIUS}" fill="#8a8a8a" fill-opacity="0.16"/>` +
-    `<g clip-path="url(#track-${id})"><g${drift}><g clip-path="url(#fill-${id})">` +
-    `<rect x="${fillX}" width="${fillLen}" height="${VIEW_H}" fill="${color}" fill-opacity="0.08"/>` +
-    (live ? grain('g1', 1) + grain('g2', 0.5) : grain('', 1)) +
-    sparkles(pillX, live) +
-    `</g></g></g>` +
-    `<g${drift}>` +
-    `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${PILL_H}" rx="${PILL_H / 2}" fill="${color}"/>` +
-    `<text x="${pillX + pillW / 2}" y="${VIEW_H / 2}" fill="${PILL_TEXT[o.status]}" font-size="14" font-family="-apple-system,BlinkMacSystemFont,sans-serif" ` +
-    `font-weight="600" text-anchor="middle" dominant-baseline="central">${escapeXml(o.label)}</text>` +
+    `<rect width="${W}" height="${H}" rx="${H / 2}" fill="${PALETTE.track}"/>` +
+    `<g clip-path="url(#c${uid})" mask="url(#m${uid})">` +
+    `<rect width="${W}" height="${H}" fill="${color}" opacity="0.28"/>` +
+    dotMatrix(W, color, seedOf(`${o.title}|${o.status}`)) +
+    `</g>` +
+    `<g transform="translate(${left.toFixed(1)} 0)">${anim ? anim.badge : ''}` +
+    `<rect width="${bw}" height="${H}" rx="${H / 2}" fill="${color}" opacity="0.55" filter="url(#s${uid})"/>` +
+    `<rect width="${bw}" height="${H}" rx="${H / 2}" fill="${color}"/>` +
+    check +
+    `<text x="${isDone ? 30 : 14}" y="${H / 2 + 4.3}" font-family="system-ui,-apple-system,Segoe UI,Inter,sans-serif" font-size="12.5" font-weight="600" fill="#fff">${escapeXml(text)}</text>` +
     `</g></svg>`
   )
 }

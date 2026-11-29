@@ -425,11 +425,16 @@ test('FIL : une ligne contient un Svg sur desktop, du texte seulement sur termin
   await terminal.unmount()
 })
 
-test('barSvg : animée en cours, fixe une fois finie, texte échappé', () => {
+test('barSvg : la matrice s’illumine dans tous les états (SMIL), coche, texte échappé', () => {
   const running = barSvg({ status: 'running', label: 'Read', title: 'x' })
-  expect(running).toContain('@keyframes')
+  expect(running).toContain('<animate attributeName="opacity"')
   expect(running).toContain('Read')
-  expect(barSvg({ status: 'done', label: 'Read', title: 'x' })).not.toContain('@keyframes')
+  expect(running).toContain('#26262b') // piste sombre
+  const done = barSvg({ status: 'done', label: '✓ 8s', title: 'x' })
+  expect(done).toContain('<animate attributeName="opacity"')
+  expect(done).toContain('l3.5 3.5 7-7.5') // coche du badge
+  expect(done).toContain('>8s<')
+  expect(barSvg({ status: 'failed', label: '✕ 3s', title: 'x' })).toContain('#ef4444')
   const escaped = barSvg({ status: 'running', label: '<b>', title: '<b>' })
   expect(escaped).toContain('&lt;b&gt;')
   expect(escaped).not.toContain('<b>')
@@ -526,7 +531,7 @@ test('tour en cours : la barre garde la même source entre deux rafraîchissemen
   await $.turn.start({ text: 'Analyse toutes les sessions', turnId: 't-live' })
   const barOf = async () => {
     const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    const src = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.source ?? '')).find(s => s.includes('class="dr"'))
+    const src = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.source ?? '')).find(s => s.includes('animateTransform'))
     await ui.unmount()
     return src
   }
@@ -538,10 +543,10 @@ test('tour en cours : la barre garde la même source entre deux rafraîchissemen
   expect(later).toBe(first)
 })
 
-test('barSvg : en cours la pastille glisse en CSS ; fini ou ratio imposé, rien ne glisse', () => {
-  expect(barSvg({ status: 'running', label: 'Commande', title: 'x', elapsedMs: 5000, width: 460 })).toContain('@keyframes dr')
-  expect(barSvg({ status: 'running', label: '2 en cours', title: 'x', ratio: 0.33, width: 460 })).not.toContain('@keyframes dr')
-  expect(barSvg({ status: 'done', label: '✓ 8s', title: 'x', width: 460 })).not.toContain('@keyframes dr')
+test('barSvg : en cours le badge avance en SMIL ; fini ou ratio imposé, il ne bouge pas', () => {
+  expect(barSvg({ status: 'running', label: 'Commande', title: 'x', elapsedMs: 5000, width: 460 })).toContain('animateTransform')
+  expect(barSvg({ status: 'running', label: '2 en cours', title: 'x', ratio: 0.33, width: 460 })).not.toContain('animateTransform')
+  expect(barSvg({ status: 'done', label: '✓ 8s', title: 'x', width: 460 })).not.toContain('animateTransform')
 })
 
 test('bande d’agent en cours : durée animée en CSS, source sous la limite de 131 072 caractères', () => {

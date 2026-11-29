@@ -130,6 +130,12 @@ const SYSTEM_TURNS: [RegExp, string][] = [
   [/^\s*<side-sessions-event/, 'Session parallèle'],
 ]
 
+/** Le tour vient d'un message système balisé (notification, rappel...), pas de la personne. */
+export const isSystemTurn = (text: string) => /^\s*</.test(text)
+
+/** Titres donnés aux tours système : un chantier qui en porte un attend encore son vrai titre. */
+export const SYSTEM_TITLES: readonly string[] = SYSTEM_TURNS.map(([, title]) => title)
+
 /** Titre lisible d'un tour : le texte de l'utilisateur, ou un nom pour les messages système balisés. */
 export const turnTitle = (text: string): string => {
   const known = SYSTEM_TURNS.find(([re]) => re.test(text))

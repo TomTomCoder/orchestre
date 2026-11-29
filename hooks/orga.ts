@@ -8,7 +8,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Chantier, ChantierStatus, EngineFacts, Levels } from '../types'
 import { LEVEL1_RULE, LEVELS_DEFAULT, MAIN_RULE, levelOf, modelFor, nextModel, upsertChantier } from './autonomie'
-import { turnTitle } from './deck-lib'
+import { SYSTEM_TITLES, isSystemTurn, turnTitle } from './deck-lib'
 import { clip } from './lib'
 
 type Dollar = EngineInterface
@@ -187,7 +187,9 @@ export async function orgaSections($: Dollar) {
 export async function onMainTurn($: Dollar, text: string) {
   try {
     const own = (await read($, chantiersAtom)).find(c => c.id === selfId())
-    const title = own?.title && own.title !== 'Session' ? own.title : clip(turnTitle(text) || 'Session', TITLE_MAX)
+    // Le titre vient du premier vrai message de la personne, jamais d'une notification ou d'un rappel.
+    const hasTitle = own?.title && own.title !== 'Session' && !SYSTEM_TITLES.includes(own.title)
+    const title = hasTitle ? own.title : isSystemTurn(text) ? 'Session' : clip(turnTitle(text) || 'Session', TITLE_MAX)
     await markSelf($, { title, status: own?.status === 'fini' || !own ? 'en-cours' : own.status })
   } catch (err) {
     $.ui.log(`orchestre : chantier de la session non enregistré (${String(err)})`, { to: 'debug' })

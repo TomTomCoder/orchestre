@@ -117,7 +117,7 @@ export function pane($: Dollar, e: RenderInput, d: Data, act: Actions): RenderEl
         {windowGauge(t, d, 'five_hour', 'current')}
         {windowGauge(t, d, 'seven_day', 'weekly')}
         <Text dimColor size="caption">Coûts estimés, hors facturation.</Text>
-        <Text size="caption">{`Autonomie : ${auto.hours > 0 ? fmtHours(auto.hours) : '0 h'} (${auto.why})`}</Text>
+        <Text size="caption">{auto.hours > 0 ? `Autonomie : ${fmtHours(auto.hours)} (${auto.why})` : 'Autonomie : 0 h (garde active)'}</Text>
       </Box>
       <Box gap={1} flexWrap="wrap">
         {TABS.map(tab => (

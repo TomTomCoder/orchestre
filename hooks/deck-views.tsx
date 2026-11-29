@@ -199,7 +199,7 @@ const stableBar = (key: string, draw: () => string): string => {
   return source
 }
 
-/** La barre SVG (bureau, VS Code, mobile), à taille fixe ; animée par CSS tant que ça tourne. */
+/** La barre SVG (bureau, VS Code, mobile), à taille fixe ; matrice animée en SMIL dans un cadre interactif. */
 const svgBar = (t: T, status: TurnRow['status'], label: string, title: string, columns: number, extra: { elapsedMs?: number; ratio?: number; rowId?: string }): RenderElement | null => {
   if (!('Svg' in t)) return null
   const { Svg } = t
@@ -209,19 +209,14 @@ const svgBar = (t: T, status: TurnRow['status'], label: string, title: string, c
   // En cours : figée par ligne, libellé et largeur (un libellé ou une largeur qui change redessine).
   const source = status === 'running' && rowId ? stableBar(`${rowId}|${label}|${width}`, draw) : draw()
   const alt = `${title} : ${label}`
-  // En cours : cadre interactif pour que les animations CSS tournent. `isInteractive` n'est écrit
-  // que lorsqu'il vaut true (une propriété « true seulement » présente à undefined peut être refusée).
-  return status === 'running' ? (
-    <Svg source={source} alt={alt} width={width} height={BAR_HEIGHT} isInteractive />
-  ) : (
-    <Svg source={source} alt={alt} width={width} height={BAR_HEIGHT} />
-  )
+  // Cadre interactif dans tous les états : les animations SMIL de la matrice n'y tournent que là.
+  return <Svg source={source} alt={alt} width={width} height={BAR_HEIGHT} isInteractive />
 }
 
 /**
  * La barre d'une ligne.
  * - Terminal (police à chasse fixe) : piste de grain texte, la pastille balaie la barre (`d.phase`).
- * - Bureau, VS Code, mobile : dessin SVG (grain pointillé, pastille, animations CSS tant que ça tourne).
+ * - Bureau, VS Code, mobile : dessin SVG (matrice de points, badge qui suit le front, animations SMIL).
  */
 const filBar = (t: T, d: Data, r: TurnRow, columns: number, isTerminal: boolean): RenderElement => {
   const { Box, Text } = t
@@ -583,18 +578,7 @@ export const chipsRow = (t: T, d: Data, act: Actions): RenderElement => {
 
   return (
     <Box key="chips" gap={1} alignItems="center">
-      {CHIPS.map(({ key, label }) =>
-        // N'écrire que les propriétés posées : l'app refuse `plain` présent avec une autre valeur que `true`.
-        f[key] ? (
-          <Button key={`chip-${key}`} variant="primary" onPress={() => void act.toggleFeature(key)}>
-            {label}
-          </Button>
-        ) : (
-          <Button key={`chip-${key}`} plain dimColor onPress={() => void act.toggleFeature(key)}>
-            {label}
-          </Button>
-        ),
-      )}
+      {/* Autonome et Pilote d'abord : le pied de page coupe la fin de la rangée quand elle est trop longue. */}
       {/* Pilote : propre à la session (pas un réglage mémorisé), d'où un bouton à part. */}
       {d.pilote.isOn ? (
         <Button key="chip-pilote" variant="primary" onPress={() => void act.togglePilote()}>
@@ -614,6 +598,18 @@ export const chipsRow = (t: T, d: Data, act: Actions): RenderElement => {
         <Button key="chip-auto" plain dimColor onPress={() => void act.toggleAuto()}>
           Autonome
         </Button>
+      )}
+      {CHIPS.map(({ key, label }) =>
+        // N'écrire que les propriétés posées : l'app refuse `plain` présent avec une autre valeur que `true`.
+        f[key] ? (
+          <Button key={`chip-${key}`} variant="primary" onPress={() => void act.toggleFeature(key)}>
+            {label}
+          </Button>
+        ) : (
+          <Button key={`chip-${key}`} plain dimColor onPress={() => void act.toggleFeature(key)}>
+            {label}
+          </Button>
+        ),
       )}
       <Button key="chip-gear" plain onPress={() => void act.toggleGear()}>
         ⚙

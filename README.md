@@ -1,148 +1,288 @@
 # Orchestre
 
-Un mod pour Claude Code qui réunit deux choses :
+**Le poste de pilotage de vos agents dans Claude Code.** Orchestre est un mod pour Claude Code. Il montre en direct ce que font la session et ses sous-agents. Il organise le travail en niveaux d'agents, avec le bon modèle à chaque niveau. Il peut aussi mener une tâche de bout en bout en autonomie : cadrage, tests, CI, puis mise en prod, avec des garde-fous que le modèle ne peut pas contourner.
 
-- un **panneau `/orchestre`** : le poste de pilotage de vos agents (qui travaille, combien ça consomme, quelles validations attendent) ;
-- un **bandeau** juste au-dessus du champ de saisie (fil d'avancement, pistes de relance, relais, amélioration du prompt, validations), une **ligne d'usage** sous la saisie et des **pastilles** dans le pied de page, à côté du modèle, pour activer ou couper chaque fonction.
+![Le FIL : une barre par tour et par sous-agent, au-dessus de la saisie](docs/images/fil.svg)
 
-Tout l'affichage et les compteurs sont calculés par le code du mod, sans passer par le modèle.
+L'affichage, les compteurs, les validations et les garde-fous sont calculés par le code du mod, sans passer par le modèle. Ils ne consomment donc pas de tokens. Le mod fonctionne dans l'application de bureau de Claude Code, dans VS Code, sur mobile et dans le terminal, où l'affichage est en texte.
 
-## Le panneau `/orchestre`
+## Sommaire
 
-`/orchestre` l'ouvre ou le ferme. Cinq onglets :
+- [Ce que fait Orchestre](#ce-que-fait-orchestre)
+- [Comment ça marche](#comment-ça-marche)
+- [Installation](#installation)
+- [Tutoriel : prise en main en 10 minutes](#tutoriel--prise-en-main-en-10-minutes)
+- [Référence](#référence)
+- [Ce qui coûte des tokens](#ce-qui-coûte-des-tokens)
+- [Sécurité et limites](#sécurité-et-limites)
+- [Développement](#développement)
 
-- **Agents** : une carte par agent (statut, durée, jauge de contexte, tokens, coût) et un bouton Annuler avec confirmation.
-- **Délégation** : l'arbre session principale → sous-agents d'orchestration → sous-agents d'exécution, repliable, avec les sommes.
-- **Validations** : les appels sensibles en attente (en lecture seule : « Répondez dans la question affichée au-dessus de la saisie ») et l'historique des décisions.
-- **Usage** : fenêtres de 5 h et hebdomadaire, historique sur 4 semaines, répartition par modèle et par agent.
-- **Projet** : le fichier `docs/etat-projet.md` (le modèle `docs/etat-projet.modele.md` donne son format ; une consigne ajoutée au prompt système demande à chaque agent de le mettre à jour en fin de tâche).
+## Ce que fait Orchestre
 
-## Le bandeau au-dessus de la saisie
+| Fonction | En bref |
+|---|---|
+| **FIL** | Une barre animée par tour de conversation et par sous-agent, avec l'outil en cours, la durée et le pourcentage. |
+| **JAUGE** | Une ligne sous la saisie : contexte utilisé, limite des 5 heures, usage des 7 jours, coût estimé. |
+| **CAP** | Après chaque réponse, une carte « Et maintenant, on fait quoi ? » qui propose 4 suites en un clic. |
+| **PILOTE** | Cadrage par questions, feu vert demandé par le mod, puis tests locaux, CI et prod en autonomie. |
+| **AUTONOME** | Un bouton qui coupe les demandes d'approbation pour la session, en gardant les refus de sécurité. |
+| **NIVEAUX** | Session principale (Opus), un orchestrateur par chantier (Sonnet), des exécutants (Haiku, ou Sonnet si la tâche est complexe). |
+| **CHANTIERS** | Un tableau partagé entre vos sessions : chantiers en cours, prochains chantiers avec un plan, chantiers à cadrer. Il estime aussi le temps pendant lequel Claude peut avancer seul. |
+| **RELAIS** | Passe le travail à une conversation neuve sans perdre le fil, avant que le contexte sature. |
+| **STYLO** | Réécrit votre prompt en sections claires (objectif, contexte, contraintes…). |
+| **VALIDATIONS** | Retient les commandes sensibles (`git push`, `rm -rf`, migrations, déploiements…) et vous demande votre accord. |
 
-En haut, au plus **la carte CAP** (si la fonction est active). Dessous, la carte principale avec le fil (si « Fil » est actif) et les boutons. Les sessions terminées ou bloquées sont regroupées sous « Sessions terminées », fermé par défaut ; le groupe « Agents » ne montre que les sous-agents de la conversation courante. La jauge n'y est plus : elle passe sous la saisie.
+## Comment ça marche
 
-**Validations** : quand un appel sensible est retenu (par exemple `git push`), le mod pose la question dans la **carte de question native de l'app** (tuiles numérotées, « Autre », Passer / Envoyer), au-dessus de la saisie : Approuver, Approuver pour la session, Refuser, Trop risqué. Un texte tapé dans « Autre » refuse l'appel et sert de motif à l'agent. Cette attente n'a **pas de limite de temps**. Pourquoi : un crochet n'a que 10 s de budget et le temps passé à attendre sa propre promesse compte ; seule l'attente d'un appel `$` (ici `$.ui.ask`) arrête l'horloge, car une personne répond à son rythme. Le mod ne dessine donc plus de carte de validation (la carte CAP est la seule carte du haut) et n'intercepte plus `AskUserQuestion`, dont le dialogue natif s'affiche directement.
+Orchestre est un **mod** : un module de code que Claude Code charge et qui se branche sur ses événements. Il est appelé au début et à la fin de chaque tour, à chaque appel d'outil, au lancement d'un sous-agent, à l'affichage d'un élément de l'interface…
 
-**JAUGE** : une ligne d'usage **sous la boîte de saisie** (contexte avec son pourcentage, limite des 5 heures, usage des 7 jours, coût estimé), au-dessus de la ligne d'aide. Vert jusqu'à 40 %, orange au-delà de 40 %, rouge au-delà de 60 %. Sur le terminal, la ligne d'aide n'accepte qu'un texte gris en fin de ligne : la jauge y est donc un simple texte, sans couleur.
+```
+ Vous ──► Claude Code ──► événements ──► Orchestre (hooks/register.tsx)
+                                            │
+             ┌──────────────────────────────┼──────────────────────────────┐
+             ▼                              ▼                              ▼
+     Dessin de l'interface         Décisions locales               État conservé
+     bandeau, volet, jauge,        garde des commandes,            tours, agents, usage,
+     barres SVG animées            modèle par niveau,              chantiers partagés
+                                   étapes du pilote, CI (gh)       entre sessions
+```
 
-**FIL** : une barre par tour de conversation et par sous-agent, avec l'outil en cours. Sur le bureau, ce sont des **barres SVG animées** (grain pointillé qui scintille, pastille qui balaie, passage au vert à la fin) ; sur le terminal, des barres en texte. À la fin, la barre devient verte, affiche « ✓ ». Sur le bureau, la souris sur une ligne affiche le temps écoulé. Les lignes sont conservées d'une session à l'autre (7 jours, 30 au plus) ; « ✕ » retire une ligne.
-
-**CAP** : après chaque réponse, une carte « Et maintenant, on fait quoi ? » propose 4 pistes fixes (résumé, prochaine étape, analyse des sessions, analyse avec questions pour avancer en autonomie).
-- Cliquer sur une piste, ou taper **1** à **4**, l'envoie à Claude tout de suite.
-- La croix cache la carte ; la flèche la replie.
-- **Autre** (touche **5**) : un champ libre, puis **Envoyer** (ou Entrée). **Passer** ferme la carte sans rien envoyer.
-
-**RELAIS** : prépare un changement de conversation sans perdre le fil.
-- Bouton « ⇄ Passer le relais » (ou commande `/relais`).
-- Claude écrit un fichier `RELAIS-AAAAMMJJ-HHMM.md` (objectif, ce qui est fait, état, prochaines étapes).
-- Si le fichier existe, la conversation est vidée (`/clear`) et un message de reprise est préparé dans le champ de saisie : il ne reste qu'à l'envoyer.
-- Si le fichier n'existe pas, rien n'est vidé et un message d'erreur s'affiche.
-- Option « Relais auto » : le relais part tout seul quand le contexte atteint le seuil choisi (40 % par défaut).
-
-**STYLO** : bouton « ✎ Améliorer le prompt ». Il réécrit votre texte en sections (Objectif, Contexte, Contraintes, Méthode, Résultat attendu) et remet le résultat dans la saisie. « ↩ Annuler » rétablit votre texte.
-
-**PILOTE** : une session en deux temps, activée par session (pastille « Pilote », `/pilote`, ou `/pilote <tâche>` qui active et envoie la tâche ; éteint par défaut).
-- **Cadrage** : à votre premier message, Claude analyse le projet et pose toutes ses questions de décision d'un coup, l'option recommandée en premier. Quand il a tout, il présente son plan et **le mod** (pas le modèle) vous demande le feu vert : « jusqu'en prod si la CI est verte », « sans la prod », ou « continuer le cadrage ».
-- **Autonomie** : plus aucune question (AskUserQuestion refusée, appels sensibles passés sans demander). Claude enchaîne **tests locaux → CI → prod** et signale chaque étape ; le mod le relance tout seul à la fin de chaque tour.
-- **Garde-fous** : l'étape CI n'est validée que si **le mod constate lui-même** (avec `gh run list`) que la CI du commit courant est verte. Un déploiement (`npm run deploy`, `vercel --prod`, `kubectl apply`, migrations…) n'est accepté qu'à l'étape prod, prod autorisée et CI verte revérifiée. Les commandes destructrices (`rm -rf`, `reset --hard`, `DROP`, `push --force`) sont refusées.
-- **Pause** : 3 échecs sur une même étape, un tour interrompu (Échap) ou 3 tours sans rapport mettent le pilote en pause ; « ▶ Reprendre » relance l'étape en cours, ✕ éteint le pilote.
-
-**Pastilles du pied de page** : « Cap », « Fil », « Jauge », « Relais » et « Stylo » s'affichent à côté du modèle ; cliquer sur l'une active ou coupe la fonction (mémorisé). « Pilote » s'y ajoute, mais vaut pour la session seulement. **⚙** ouvre, dans le bandeau, la rangée des réglages avancés : relais automatique et seuil (− et +, de 10 % à 90 %, par pas de 5). Vos choix sont mémorisés.
-
-Il n'y a pas de pastille « Validations » : hors mode autonome, les appels sensibles restent retenus et validés par la question native.
-
-**AUTONOME** : la pastille « Autonome » (pied de page, ou « Passer en autonome » dans l'onglet Chantiers) coupe la garde « Motifs sensibles » pour la session : plus aucune approbation demandée. Seule la personne peut l'activer (aucun outil du modèle n'y touche). Restent refusées : les commandes destructrices, et les déploiements hors de l'étape prod du pilote. La pastille affiche l'autonomie estimée.
-
-**NIVEAUX D'AGENTS** (onglet « Délégation ») : niveau 0, la session principale, planifie et délègue ; niveau 1, un sous-agent d'orchestration par chantier (Sonnet par défaut) ; niveau 2, des sous-sous-agents d'exécution (Auto : Haiku, Sonnet si la tâche est complexe). Le mod impose le modèle à chaque lancement d'agent ; cliquer sur le modèle d'un niveau le change (mémorisé). Le niveau 2 exige `"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "2"` dans `env` ; le volet le signale s'il manque. Le modèle du niveau 0 se choisit dans le sélecteur de l'app.
-
-**CHANTIERS** (onglet par défaut du volet) : sessions en cours d'implémentation (toutes les sessions où le mod tourne, marquées inactives après 30 min), prochains chantiers au plan défini (« Planifier pour plus tard » au feu vert du pilote, puis « ▶ Lancer ici »), prochains chantiers au plan à définir (champ « Nouveau chantier », puis « Cadrer ici »). En tête : l'**autonomie estimée** en heures, la plus courte entre le quota (5 h ou 7 j, au rythme de consommation récent) et la fin estimée du chantier en cours (durée moyenne des chantiers terminés) ; 0 h tant que la garde peut demander.
-
-## Ce qui coûte des tokens
-
-- **Le relais**, au clic (ou au seuil automatique) : Claude doit rédiger le fichier de passation.
-- **Le pilote** : c'est Claude qui cadre et travaille ; chaque relance automatique est un message de plus.
-- **Tout le reste est gratuit** : panneau, jauge, fil, pistes du CAP, amélioration du prompt, validations sont calculés localement. Envoyer une piste du CAP est un message normal, comme si vous l'aviez tapé.
+- **Rien ne passe par le modèle pour l'affichage.** Les barres, la jauge et le volet sont dessinés à partir de ce que Claude Code fournit au mod : usage, liste des agents, outils appelés.
+- **Le mod décide, pas le modèle.** Le choix du modèle de chaque sous-agent, le refus d'une commande destructrice et la question de feu vert du pilote sont du code. Le modèle ne peut pas les contourner en le demandant.
+- **La CI est vérifiée par le mod lui-même**, avec `gh run list`, jamais sur la parole du modèle.
 
 ## Installation
 
-Le dépôt est privé : il faut y avoir accès sur GitHub, et que votre machine ait déjà un identifiant git pour github.com (une clé SSH, ou `gh auth login` puis `gh auth setup-git`). L'installation n'en demande jamais.
+### Prérequis
 
-À l'invite d'une session Claude Code dans un terminal :
+- **Claude Code 2.1.331 ou plus récent.** Une version plus ancienne refuse le mod.
+- **Pour le pilote :** `git` et la [CLI GitHub](https://cli.github.com/) (`gh`), connectée avec `gh auth login`. Ils servent à vérifier la CI.
+
+### Option 1 : depuis la marketplace GitHub (recommandé)
+
+Dans une session Claude Code ouverte dans un terminal :
 
 ```
 /plugin install orchestre --marketplace TomTomCoder/orchestre
 ```
 
-Répondez `y` pour ajouter la marketplace, puis choisissez la portée (utilisateur en premier, avec Entrée).
+Répondez `y` pour ajouter la marketplace, puis choisissez la portée « utilisateur » avec Entrée.
 
-Depuis un shell :
+Ou depuis un shell :
 
 ```bash
 claude plugin install orchestre --marketplace TomTomCoder/orchestre
 ```
 
-Dans l'application de bureau, où `/plugin` ne fonctionne pas : cliquez sur + à côté de la saisie, puis Plugins, Add marketplace avec `TomTomCoder/orchestre`, puis Add plugin.
+**Dans l'application de bureau**, où `/plugin` n'est pas disponible :
+1. Cliquez sur **+** à côté de la saisie, puis **Plugins**.
+2. Choisissez **Add marketplace** et saisissez `TomTomCoder/orchestre`.
+3. Choisissez **Add plugin**, puis **orchestre**.
 
-### Depuis un dossier local (développement)
+Pour les mises à jour : `/plugin update`.
 
-Ajoutez le dossier du mod à `CLAUDE_CODE_PLUGIN_DIRS` dans `~/.claude/settings.json`, puis redémarrez Claude Code :
+### Option 2 : depuis un dossier (zip ou clone)
+
+1. Récupérez le code dans `~/.claude/mods/orchestre` :
+   ```bash
+   git clone https://github.com/TomTomCoder/orchestre ~/.claude/mods/orchestre
+   ```
+2. Déclarez le dossier dans `~/.claude/settings.json`, dans le bloc `env`. Si `CLAUDE_CODE_PLUGIN_DIRS` existe déjà, ajoutez ce dossier à sa valeur au lieu de la remplacer :
+   ```json
+   {
+     "env": {
+       "CLAUDE_CODE_PLUGIN_DIRS": "~/.claude/mods/orchestre"
+     }
+   }
+   ```
+3. Relancez Claude Code.
+
+### Réglage conseillé : autoriser le niveau 2 d'agents
+
+Par défaut, un sous-agent ne peut pas lancer ses propres sous-agents. Pour profiter des trois niveaux, ajoutez cette ligne dans le bloc `env` de `~/.claude/settings.json`, puis relancez Claude Code :
 
 ```json
-{
-  "env": {
-    "CLAUDE_CODE_PLUGIN_DIRS": "~/.claude/mods/orchestre"
-  }
-}
+"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "2"
 ```
 
-## Où modifier les réglages dans le code
+L'onglet « Délégation » du volet vous le rappelle si le réglage manque.
 
-| Ce que vous voulez changer | Où |
+### Vérifier l'installation
+
+Ouvrez une session et envoyez un message. Le **FIL** apparaît au-dessus de la saisie, avec une barre pour votre tour, et la **jauge** s'affiche dessous. Tapez `/orchestre` : le volet s'ouvre sur l'onglet « Chantiers ».
+
+## Tutoriel : prise en main en 10 minutes
+
+### 1. Suivre le travail avec le FIL
+
+Envoyez une demande à Claude. Une barre apparaît pour votre tour :
+
+![Les états d'une barre : en cours, terminée, en échec](docs/images/barres.svg)
+
+- **En cours :** le badge violet affiche l'outil utilisé (« Commande », « Lecture »…) et avance avec le temps. La matrice de points s'illumine derrière lui.
+- **Terminée :** le badge passe au vert, avec une coche et la durée. 100 % s'affiche à côté.
+- **Échec ou interruption :** le badge passe au rouge.
+- **Sous-agents :** chaque sous-agent a sa bande sous la barre du tour, avec son modèle, son action et son temps.
+- **Survol et fermeture :** sur le bureau, la souris sur une ligne affiche le temps écoulé. La croix ✕ retire une ligne.
+
+Les tours finis se rangent dans « Sessions terminées », replié par défaut.
+
+### 2. Garder un œil sur la consommation avec la JAUGE
+
+Sous la saisie, une ligne affiche :
+- le contexte utilisé et son pourcentage ;
+- le temps et l'usage restants sur la fenêtre de 5 heures ;
+- l'usage sur 7 jours ;
+- le coût estimé au prix de l'API ;
+- la part du cache relue et l'heure du dernier échange.
+
+Elle est verte jusqu'à 40 %, orange au-delà, rouge au-delà de 60 %.
+
+### 3. Enchaîner avec la carte CAP
+
+Après chaque réponse, la carte « Et maintenant, on fait quoi ? » propose :
+
+1. Résume ce qui vient d'être fait en quelques lignes
+2. Quelle est la prochaine étape logique ?
+3. Analyse toutes les sessions et sous-sessions
+4. Analyse toutes les sessions et sous-sessions, et pose-moi des questions progressivement pour chaque session afin de décider et te permettre d'avancer en autonomie
+
+Un clic, ou les touches **1** à **4**, envoie la piste. **Autre** (touche **5**) permet de taper votre propre suite. La croix ferme la carte et la flèche la replie.
+
+### 4. Confier une tâche au PILOTE
+
+Tapez `/pilote` suivi de la tâche, par exemple :
+
+```
+/pilote Ajoute un export CSV des factures avec ses tests
+```
+
+![Le pilote : cadrage, feu vert, puis tests, CI et prod en autonomie](docs/images/pilote.svg)
+
+1. **Cadrage.** Claude analyse le projet et pose toutes ses questions d'un coup : périmètre, commande de tests, branche, déploiement. L'option recommandée vient en premier.
+2. **Feu vert.** Quand le plan est prêt, c'est **le mod**, pas le modèle, qui vous demande comment continuer :
+   - « jusqu'en prod si la CI est verte » ;
+   - « sans la prod » ;
+   - « continuer le cadrage » ;
+   - « planifier pour plus tard », qui range le plan dans l'onglet Chantiers.
+3. **Exécution autonome.** Claude implémente, lance les tests, pousse, attend la CI, puis déploie si vous l'avez autorisé. Il ne pose plus de question et signale chaque étape. Le mod le relance tout seul à la fin de chaque tour.
+
+Une rangée « Pilote » en haut du bandeau montre l'étape en cours. Le pilote se met en pause après 3 échecs sur une étape, après un tour interrompu (Échap) ou après 3 tours sans rapport. « ▶ Reprendre » relance l'étape en cours, et ✕ éteint le pilote.
+
+### 5. Travailler sans interruption avec le mode AUTONOME
+
+Hors pilote, certaines commandes demandent votre accord, par exemple `git push`. Cliquez sur la pastille **Autonome** en bas, à côté du sélecteur de modèle : plus aucune approbation ne vous est demandée pour cette session.
+
+- **Restent refusés :** les commandes destructrices (`rm -rf`, `git reset --hard`, `DROP TABLE`, `push --force`…) et les déploiements, qui ne passent que par l'étape prod du pilote.
+- **Qui peut l'activer :** seulement vous. Aucun outil du modèle ne peut toucher ce bouton.
+- **Estimation :** la pastille affiche le temps pendant lequel Claude peut avancer seul, par exemple « Autonome ≈ 2,5 h ».
+
+### 6. Organiser les agents en NIVEAUX
+
+![Les niveaux d'agents : Opus planifie, un Sonnet par chantier, des exécutants Haiku ou Sonnet](docs/images/niveaux.svg)
+
+- **Niveau 0 :** la session principale planifie et délègue un sous-agent par chantier. Son modèle se choisit dans le sélecteur de l'app (Opus conseillé).
+- **Niveau 1 :** un orchestrateur par chantier, Sonnet par défaut. Il découpe son chantier en tâches unitaires.
+- **Niveau 2 :** des exécutants. En mode Auto, c'est Haiku pour une tâche simple, Sonnet pour une tâche complexe (refactorisation, migration, sécurité, consigne longue…).
+
+Le mod **impose** le modèle au lancement de chaque agent. Dans le volet, onglet **Délégation**, cliquez sur le modèle d'un niveau pour le changer. Ce choix est mémorisé. L'arbre affiche N0, N1 et N2 devant chaque agent. Pour arrêter un agent, utilisez le bouton **Annuler** de sa carte, dans l'onglet **Agents**.
+
+### 7. Planifier avec les CHANTIERS
+
+Tapez `/orchestre` pour ouvrir le volet. L'onglet **Chantiers** est partagé entre toutes vos sessions où le mod tourne :
+
+- **En cours d'implémentation :** chaque session apparaît dès son premier message. Elle est marquée inactive après 30 minutes sans activité. « ✓ Terminé » la range.
+- **Prochaines, plan défini :** les plans mis de côté au feu vert du pilote. « ▶ Lancer ici » les reprend dans la session courante.
+- **Prochaines, plan à définir :** ajoutez une idée dans le champ « Nouveau chantier… ». « Cadrer ici » lance son cadrage avec le pilote.
+
+**L'autonomie estimée** s'affiche en tête de l'onglet. Elle prend la plus courte de deux durées : le temps avant d'atteindre votre quota (5 h ou 7 jours, au rythme de consommation récent) et la fin estimée du chantier en cours (d'après la durée moyenne de vos chantiers terminés). Elle vaut 0 h tant que la garde peut vous demander une approbation.
+
+### 8. Changer de conversation avec le RELAIS
+
+Quand le contexte se remplit, cliquez sur **⇄ Passer le relais**, ou tapez `/relais`.
+
+1. Claude écrit un fichier de passation `RELAIS-AAAAMMJJ-HHMM.md` : objectif, ce qui est fait, état, prochaines étapes.
+2. La conversation est vidée.
+3. Un message de reprise est préparé dans la saisie : il ne reste qu'à l'envoyer.
+
+L'option **Relais auto** (⚙) déclenche le relais toute seule au-delà d'un seuil de contexte, 40 % par défaut.
+
+### 9. Mieux formuler avec le STYLO
+
+Écrivez votre demande, puis cliquez sur **✎ Améliorer le prompt** : le texte est réécrit en sections (Objectif, Contexte, Contraintes, Méthode, Résultat attendu). **↩ Annuler** rétablit votre texte.
+
+## Référence
+
+### Commandes
+
+| Commande | Effet |
 |---|---|
-| Motifs d'appels sensibles (`sensitivePatterns`, option du mod) | expressions séparées par `;`, testées sur `Outil: commande`. Par défaut : `git push`, `rm -r/-f`, `reset --hard`, `DROP TABLE\|DATABASE`, migrations, déploiements (`deploy`, `kubectl apply`, `terraform apply`, `vercel --prod`), redirections d'écriture, `sed -i`, `tee` |
-| Arbre, seuils de contexte du panneau, formats, état du projet | `hooks/lib.ts` |
-| Seuils orange et rouge de la jauge | `ORANGE_PCT` (40) et `RED_PCT` (60) dans `hooks/deck-lib.ts` |
-| Réglages par défaut du bandeau, plage du relais | `DEFAULT_FEATURES`, `RELAY_MIN`, `RELAY_MAX`, `RELAY_STEP` |
-| Couleurs | `COL` |
-| Lignes du FIL, durée de conservation | `VISIBLE_ROWS`, `MAX_ROWS`, `KEEP_MS` |
-| Pistes de la carte CAP, réécriture du prompt | `CAP_TRACKS`, `improvePrompt` |
-| Texte du relais et message de reprise | `handoffPrompt`, `resumeMessage` |
+| `/orchestre` | Ouvre ou ferme le volet. |
+| `/pilote` | Active ou désactive le pilote pour la session. |
+| `/pilote <tâche>` | Active le pilote et envoie la tâche en cadrage. |
+| `/relais` | Passe le relais à une nouvelle conversation. |
 
-Le dessin est dans `hooks/views.tsx` (panneau, ligne d'usage, pastilles), `hooks/deck-views.tsx` (bandeau) et `hooks/deck-svg.ts` (barres SVG du FIL), le moteur dans `hooks/register.tsx`.
+### Pastilles du pied de page
 
-## Vérifier que tout fonctionne
+**Autonome** et **Pilote** valent pour la session en cours. **Jauge**, **Fil**, **Cap**, **Relais** et **Stylo** activent ou coupent chaque fonction, et ce choix est mémorisé. **⚙** ouvre les réglages avancés : relais automatique et son seuil (de 10 % à 90 %).
 
+### Onglets du volet
+
+| Onglet | Contenu |
+|---|---|
+| **Chantiers** | Sessions en cours, prochains chantiers, autonomie estimée. |
+| **Agents** | Une carte par agent : statut, durée, contexte, tokens, coût, bouton Annuler. |
+| **Délégation** | Réglage des niveaux et arbre des agents (N0, N1, N2). |
+| **Validations** | Demandes en attente et historique des décisions. |
+| **Usage** | Fenêtres de 5 h et de 7 jours, historique sur 4 semaines, répartition par modèle. |
+| **Projet** | Le fichier `docs/etat-projet.md`, que chaque agent met à jour en fin de tâche (modèle dans `docs/etat-projet.modele.md`). |
+
+### Option du mod : motifs sensibles
+
+L'option **Motifs sensibles** (`sensitivePatterns`) liste les commandes que la garde retient. Ce sont des expressions régulières séparées par `;`, testées sur `Outil: commande`. Par défaut, elle couvre :
+- `git push`, `rm -r` et `rm -f`, `git reset --hard`, `DROP TABLE` et `DROP DATABASE` ;
+- les migrations ;
+- les déploiements (`deploy`, `kubectl apply`, `terraform apply`, `vercel --prod`…) ;
+- les redirections d'écriture, `sed -i` et `tee`.
+
+Vider l'option désactive la garde pour toutes les sessions.
+
+## Ce qui coûte des tokens
+
+- **Le relais :** Claude rédige le fichier de passation.
+- **Le pilote :** Claude cadre et travaille, et chaque relance automatique est un message.
+- **Une piste du CAP :** c'est un message normal, comme si vous l'aviez tapé.
+- **Tout le reste est gratuit,** car calculé localement : FIL, jauge, volet, chantiers, estimation, validations, STYLO.
+
+## Sécurité et limites
+
+- **La garde n'est pas une frontière de sécurité.** Elle repose sur des motifs de texte : une commande cachée dans un script passe. Elle évite les erreurs courantes, pas une intention malveillante.
+- **Mode Autonome et pilote :** les commandes destructrices sont refusées, et un déploiement n'est accepté qu'à l'étape prod, avec une CI constatée verte par le mod.
+- **Usage et coûts :** ce sont des estimations, pas la facture. Les fenêtres de 5 h et de 7 jours ne sont fournies que sur abonnement. L'historique ne couvre que les périodes où le mod tournait.
+- **Estimation d'autonomie :** elle est grossière. Sans historique, le mod suppose 20 points de quota par heure et 1 h par chantier.
+- **Tableau des chantiers :** il est partagé entre sessions sans verrou. Deux écritures dans la même seconde peuvent perdre une mise à jour, qui revient au tour suivant.
+- **Barres animées :** elles existent sur le bureau, VS Code et mobile. Le terminal affiche des barres en texte.
+- **Sons :** ils sont coupés.
+
+## Développement
+
+```bash
+git clone https://github.com/TomTomCoder/orchestre
+claude plugin validate orchestre
+claude plugin test orchestre
 ```
-claude plugin test <dossier du mod>
-```
 
-Tests : `hooks/orchestre.test.tsx` (panneau, validations, persistance), `hooks/deck.test.tsx` (bandeau), `hooks/edge.test.tsx` (cas limites) et `hooks/pilote.test.tsx` (pilote automatique). Il faut Claude Code 2.1.331 ou plus : une version plus ancienne refuse ce mod.
+| Fichier | Rôle |
+|---|---|
+| `hooks/register.tsx` | Le moteur : événements, garde, pilote, relais, état. |
+| `hooks/orga.ts`, `hooks/autonomie.ts` | Mode autonome, niveaux d'agents, chantiers, estimation d'autonomie. |
+| `hooks/pilote-lib.ts` | Étapes du pilote, classement des commandes, vérification de la CI. |
+| `hooks/deck-views.tsx`, `hooks/deck-svg.ts` | Bandeau, FIL et barres SVG animées. |
+| `hooks/views.tsx`, `hooks/tabs-*.tsx` | Volet `/orchestre` et ses onglets. |
+| `hooks/*.test.tsx` | Tests (90), lancés par `claude plugin test`. |
 
-## Limites
-
-**Panneau et validations**
-- **Usage** : `$.session.usage()` ne fournit les fenêtres 5 h et hebdo que sur abonnement, en pourcentage entier, avec leur heure de réinitialisation. Le moteur ne garde aucun historique : l'histogramme est construit par le mod (un relevé toutes les 15 min) et ne couvre que les périodes où Claude Code tournait avec le mod chargé. Il montre les 12 dernières fenêtres de 5 h et 4 semaines glissantes.
-- **Répartition par modèle et par agent** : elle ne couvre que les sous-agents. La consommation propre de la session principale n'est pas ventilée ; seul son coût total est connu. Les tokens comptés sont entrée + sortie + écriture de cache. Les coûts sont des estimations, pas la facture.
-- **Tâche confiée** : le moteur ne donne pas le prompt d'un agent ; le mod le capte au lancement. Un agent lancé avant le chargement du mod n'affiche que sa description.
-- **Validations** : le mod retient l'appel mais ne peut pas supprimer la demande de permission native de Claude Code, qui peut encore s'afficher après « Approuver ». La détection repose sur des motifs de texte : ce n'est pas une frontière de sécurité (une commande masquée dans un script passe). Si la question est fermée sans réponse (ou en mode `-p`, sans personne), l'appel est refusé (« Question fermée sans réponse »).
-- **Questions des agents** (`AskUserQuestion`) : non interceptées, le dialogue natif s'affiche directement.
-- **Annulation** : via `TaskStop`, seulement pour les agents de la session courante ; le moteur peut refuser d'arrêter un agent au premier plan (toast).
-- **Persistance** : le stockage appartient au mod, pas au projet : agents terminés, décisions et lignes du FIL de tous les projets se retrouvent ensemble, avec leur session d'origine. Rien de secret n'y est écrit.
-- **Sons** : coupés depuis la 0.2.2 ; pour les rétablir, remettre `$.audio.play` dans `ding` (`hooks/register.tsx`).
-- **État du projet** : cherché à la racine de la session, pas forcément à la racine git ; relu toutes les 10 s (pas de surveillance de fichier).
-
-**Bandeau**
-- Les pistes du CAP et le STYLO suivent des règles locales : moins fins qu'un modèle, mais prévisibles et gratuits.
-- Le relais dépend du modèle pour écrire le fichier : s'il ne l'écrit pas, rien n'est vidé et il faut réessayer.
-- Sous la saisie, le terminal n'affiche qu'un texte gris en fin de ligne (pas de couleur, pas de pastille cliquable) ; les pastilles du pied de page et la ligne colorée existent sur le bureau, VS Code et mobile selon ce que la surface accepte.
-- « Cache lu » et « dernier échange » ne sont pas fournis par l'API : ils ne sont pas affichés.
-- Les animations SVG du FIL n'existent que sur le bureau, VS Code et mobile ; le terminal reste en texte.
-- Le temps au survol n'existe pas sur le terminal (pas de souris).
-- Les animations en texte (terminal) tournent à environ 2 images par seconde (redessin toutes les 500 ms) ; celles en SVG tournent à la cadence de l'écran.
-- Les lignes du FIL d'une autre session sont marquées « interrompu » : on ne sait pas ce qu'elles sont devenues.
-
-Validé avec `claude plugin validate` et `claude plugin test` en 2.1.331.
+Les contributions sont bienvenues : ouvrez une issue ou une pull request.
 
 ## Licence
 
-MIT, voir `LICENSE`.
+MIT, voir [LICENSE](LICENSE).

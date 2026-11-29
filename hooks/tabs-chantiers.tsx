@@ -97,7 +97,7 @@ export const chantiersTab = (t: T, d: Data, act: Actions): RenderElement => {
       {group(t, d, act, 'g-run', 'En cours d’implémentation', byStatus(list, 'en-cours'), 'Aucune session en cours.')}
       {group(t, d, act, 'g-plan', 'Prochaines · plan défini', byStatus(list, 'planifie'), 'Aucun plan en attente. « Planifier pour plus tard » au feu vert du pilote en range un ici.')}
       {group(t, d, act, 'g-todo', 'Prochaines · plan à définir', byStatus(list, 'a-definir'), 'Rien à cadrer.')}
-      <Input key="ch-new" placeholder="Nouveau chantier (plan à définir)…" onSubmit={v => void act.addChantier(v)} />
+      <Input key="ch-new" placeholder="Nouveau chantier…" onSubmit={v => void act.addChantier(v)} />
       <Text dimColor size="caption">{`Terminés : ${byStatus(list, 'fini').length}`}</Text>
     </Box>
   )
