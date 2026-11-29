@@ -1,4 +1,5 @@
 import type { Rec, Req, Sample, Status } from '../types'
+import { tr } from './i18n'
 
 export const C = {
   night: '#2E1452',
@@ -48,13 +49,14 @@ export const statusColor = (s: Status) =>
         ? C.green
         : C.red
 
-export const STATUS_LABEL: Record<Status, string> = {
-  running: 'en cours',
-  waiting: 'en attente',
-  done: 'terminé',
-  failed: 'échec',
-  killed: 'annulé',
-}
+export const statusLabel = (s: Status): string =>
+  ({
+    running: tr('en cours', 'running'),
+    waiting: tr('en attente', 'waiting'),
+    done: tr('terminé', 'done'),
+    failed: tr('échec', 'failed'),
+    killed: tr('annulé', 'cancelled'),
+  })[s]
 
 export const isFinished = (s: Status) =>
   s === 'done' || s === 'failed' || s === 'killed'
@@ -232,16 +234,6 @@ export const parseEtat = (
 
 // ---- formats du bandeau ---------------------------------------------------------
 
-/** `109 k`, `1,0 M` : virgule décimale. */
-export const fmtTokFr = (n: number) =>
-  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace('.', ',')} M` : `${Math.round(n / 1000)} k`
-
-/** `5 h : 55 min restantes`. */
-export const fmtRemaining = (ms: number) => {
-  const m = Math.max(0, Math.round(ms / 60_000))
-  return `${Math.floor(m / 60)} h : ${String(m % 60).padStart(2, '0')} min restantes`
-}
-
 /** `claude-haiku-5-5` -> `haiku 5.5` ; un id inconnu reste tel quel. */
 export const modelShort = (model?: string) => {
   const m = /(opus|sonnet|haiku)-(\d+)-(\d+)/i.exec(model ?? '')
@@ -263,16 +255,33 @@ export const ruleKey = (tool: string, input: Record<string, unknown>): string =>
   return `Bash:${words.slice(0, 2).join(' ')}`
 }
 
-export const REFUSAL_PRESETS = [
-  { label: 'Pas maintenant', reason: "Pas maintenant : continue sans cette action et préviens-moi quand c'est prêt." },
-  { label: 'Demande-moi avant', reason: "Demande-moi d'abord en expliquant pourquoi cette action est nécessaire." },
-  { label: 'Trop risqué', reason: 'Trop risqué : propose une alternative plus sûre ou plus réversible.' },
-] as const
+export const refusalPresets = () => [
+  {
+    label: tr('Pas maintenant', 'Not now'),
+    reason: tr("Pas maintenant : continue sans cette action et préviens-moi quand c'est prêt.", "Not now: carry on without this action and tell me when it's ready."),
+  },
+  {
+    label: tr('Demande-moi avant', 'Ask me first'),
+    reason: tr("Demande-moi d'abord en expliquant pourquoi cette action est nécessaire.", 'Ask me first, explaining why this action is needed.'),
+  },
+  {
+    label: tr('Trop risqué', 'Too risky'),
+    reason: tr('Trop risqué : propose une alternative plus sûre ou plus réversible.', 'Too risky: suggest a safer or more reversible alternative.'),
+  },
+]
 
 export const PROJECT_FILE = 'docs/etat-projet.md'
 
-export const PROMPT_RULE = [
-  `À la fin de ta tâche, mets à jour le fichier ${PROJECT_FILE} à la racine du dépôt (crée-le s'il manque).`,
-  'Ajoute une entrée au format exact : `## [AAAA-MM-JJ] [ton nom ou ta description] [statut]` (statut : terminé, échec ou partiel),',
-  "suivie de 3 lignes au maximum (fait, reste à faire, point d'attention). Ne modifie pas les entrées des autres agents.",
-].join(' ')
+export const promptRule = () =>
+  tr(
+    [
+      `À la fin de ta tâche, mets à jour le fichier ${PROJECT_FILE} à la racine du dépôt (crée-le s'il manque).`,
+      'Ajoute une entrée au format exact : `## [AAAA-MM-JJ] [ton nom ou ta description] [statut]` (statut : terminé, échec ou partiel),',
+      "suivie de 3 lignes au maximum (fait, reste à faire, point d'attention). Ne modifie pas les entrées des autres agents.",
+    ].join(' '),
+    [
+      `At the end of your task, update the file ${PROJECT_FILE} at the root of the repository (create it if it is missing).`,
+      'Add an entry in this exact format: `## [YYYY-MM-DD] [your name or description] [status]` (status: done, failed or partial),',
+      'followed by 3 lines at most (done, still to do, watch out). Do not edit other agents’ entries.',
+    ].join(' '),
+  )

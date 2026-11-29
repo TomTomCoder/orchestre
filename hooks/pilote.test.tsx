@@ -10,8 +10,8 @@ import type { TestBody } from 'claude-code/testing'
 
 import type { Pilote } from '../types'
 import {
-  CADRAGE_RULE,
-  LAUNCH_OPTIONS,
+  cadrageRule,
+  launchOptions,
   MAX_ATTEMPTS,
   MAX_IDLE_TURNS,
   PILOTE_OFF,
@@ -102,13 +102,13 @@ test('applyReport : mauvaise étape → état inchangé', () => {
 
 test('applyLaunch : option 0 → tests + prod autorisée ; option 1 → sans prod ; autre ou rien → cadrage', () => {
   const p = on1()
-  const full = applyLaunch(p, LAUNCH_OPTIONS[0]).next
+  const full = applyLaunch(p, launchOptions()[0]).next
   expect(full.step).toBe('tests')
   expect(full.isProdAllowed).toBe(true)
-  const noProd = applyLaunch(p, LAUNCH_OPTIONS[1]).next
+  const noProd = applyLaunch(p, launchOptions()[1]).next
   expect(noProd.step).toBe('tests')
   expect(noProd.isProdAllowed).toBe(false)
-  expect(applyLaunch(p, LAUNCH_OPTIONS[2]).next.step).toBe('cadrage')
+  expect(applyLaunch(p, launchOptions()[2]).next.step).toBe('cadrage')
   expect(applyLaunch(p, 'texte libre').next.step).toBe('cadrage')
   expect(applyLaunch(p, undefined).next.step).toBe('cadrage')
 })
@@ -152,9 +152,10 @@ const BAND = {
 const MODES = { plugin: 'orchestre', component: 'SessionMode', requestId: 'modes', props: { modes: [] } } as const
 
 /** Décor : horloge et stockage simulés, moteur muet, `ui.ask` du lancement répond `choice`. */
-const world = (on: On, choice: string = LAUNCH_OPTIONS[0]) => {
+const world = (on: On, choice: string = launchOptions()[0]!) => {
   const clock = mock.clock(on, { now: 2_000_000 })
   mock.store(on, {})
+  on('settings.read', () => ({ value: { language: 'french' } as never })) // interface en français pour ces tests
   const submits: string[] = []
   const asked: { question: string; options: readonly string[]; header?: string }[] = []
   on('session.id', () => ({ value: 'abcdef123456' }))
@@ -222,18 +223,18 @@ test('prompt.submit : la consigne de cadrage est ajoutée une seule fois', async
   await $.command.run(cmd('pilote'))
   await $.prompt.submit(say('Ajoute la fonction X'))
   expect(submits[1]).toContain('Ajoute la fonction X')
-  expect(submits[1]).toContain(CADRAGE_RULE)
+  expect(submits[1]).toContain(cadrageRule())
   await $.prompt.submit(say('deuxième message'))
   expect(submits[2]).toBe('deuxième message')
 })
 
 test('cadrage_fini : le mod pose la question de lancement, la réponse 0 passe aux tests avec prod autorisée', async ($, on) => {
-  const { asked } = world(on, LAUNCH_OPTIONS[0])
+  const { asked } = world(on, launchOptions()[0])
   await start($)
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const ran = await launch($)
   expect(asked).toHaveLength(1)
-  expect(asked[0]?.options).toEqual([...LAUNCH_OPTIONS])
+  expect(asked[0]?.options).toEqual(launchOptions())
   expect(asked[0]?.header).toBe('Pilote')
   expect(asked[0]?.question).toContain('Plan : ajouter X')
   expect(String(ran.result)).toContain('Lancement validé')
@@ -243,7 +244,7 @@ test('cadrage_fini : le mod pose la question de lancement, la réponse 0 passe a
 })
 
 test('cadrage_fini : la réponse « sans la prod » marque la prod non autorisée', async ($, on) => {
-  world(on, LAUNCH_OPTIONS[1])
+  world(on, launchOptions()[1])
   await start($)
   const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await launch($)
@@ -252,7 +253,7 @@ test('cadrage_fini : la réponse « sans la prod » marque la prod non autorisé
 })
 
 test('cadrage_fini : « continuer le cadrage » reste au cadrage', async ($, on) => {
-  world(on, LAUNCH_OPTIONS[2])
+  world(on, launchOptions()[2])
   await start($)
   const ran = await launch($)
   expect(String(ran.result)).toContain('le cadrage continue')

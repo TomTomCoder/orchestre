@@ -34,6 +34,7 @@ import {
   track,
 } from './deck-lib'
 import type { Actions, Data, T } from './tab-types'
+import { getLang, num, tr } from './i18n'
 
 /** Largeur réservée à tout ce qui n'est pas la piste dans une ligne du FIL. */
 const ROW_FIXED_WIDTH = 64
@@ -44,17 +45,16 @@ const CAP_TEXT_MAX = 110
 const SEPARATOR_MARGIN = 6
 
 /** Pastilles du pied de page : clé de la fonction, libellé affiché. */
-const CHIPS: { key: FeatureKey; label: string }[] = [
-  { key: 'jauge', label: 'Jauge' },
-  { key: 'fil', label: 'Fil' },
-  { key: 'cap', label: 'Cap' },
-  { key: 'relais', label: 'Relais' },
-  { key: 'stylo', label: 'Stylo' },
+const chips = (): { key: FeatureKey; label: string }[] => [
+  { key: 'jauge', label: tr('Jauge', 'Gauge') },
+  { key: 'fil', label: tr('Fil', 'Feed') },
+  { key: 'cap', label: tr('Cap', 'Next') },
+  { key: 'relais', label: tr('Relais', 'Handover') },
+  { key: 'stylo', label: tr('Stylo', 'Pen') },
   // Pas de pastille « Validations » : les validations passent par la carte de question native de
   // l'app, qui s'affiche toujours (on ne coupe pas un garde-fou depuis le pied de page).
 ]
 
-const frNumber = (n: number) => n.toFixed(2).replace('.', ',')
 
 // ---- CAP -----------------------------------------------------------------------
 
@@ -84,7 +84,7 @@ export const capCard = (t: T, d: Data, act: Actions): RenderElement => {
     <Box key="cap" flexDirection="column" gap={1} borderStyle="round" borderDimColor padding={1}>
       <Box key="cap-head" gap={1} alignItems="center">
         <Box flexGrow={1}>
-          <Text bold>Et maintenant, on fait quoi ?</Text>
+          <Text bold>{tr('Et maintenant, on fait quoi ?', 'What now?')}</Text>
         </Box>
         <Button key="cap-fold" plain onPress={() => void act.capFold()}>
           {folded ? '˅' : '˄'}
@@ -100,13 +100,13 @@ export const capCard = (t: T, d: Data, act: Actions): RenderElement => {
           )}
           <Box key="opt-cap-other" flexDirection="column" borderStyle="round" borderDimColor paddingX={1} hover={{ borderColor: COL.violet }}>
             <Box>
-              <Text>Autre</Text>
+              <Text>{tr('Autre', 'Other')}</Text>
               <Box flexGrow={1} />
               <Text dimColor>[5]</Text>
             </Box>
             <Input
               key="cap-other"
-              placeholder="Tapez votre propre réponse ici"
+              placeholder={tr('Tapez votre propre réponse ici', 'Type your own answer here')}
               onInput={v => act.setOther(v)}
               onSubmit={v => {
                 act.setOther(v)
@@ -116,10 +116,10 @@ export const capCard = (t: T, d: Data, act: Actions): RenderElement => {
           </Box>
           <Box key="cap-actions" gap={1} justifyContent="flex-end">
             <Button key="cap-skip" onPress={() => void act.capHide()}>
-              Passer
+              {tr('Passer', 'Skip')}
             </Button>
             <Button key="cap-send" variant="primary" onPress={() => void act.capSend()}>
-              Envoyer
+              {tr('Envoyer', 'Send')}
             </Button>
           </Box>
         </Box>
@@ -150,7 +150,7 @@ const sortRows = (rows: readonly TurnRow[]): TurnRow[] =>
 export const turnSource = (d: Data): TurnRow[] => {
   const dismissed = new Set(d.deck.dismissed)
   return sortRows(
-    d.turns.filter(r => !dismissed.has(r.id)).map(r => ({ ...r, title: turnTitle(r.title) || 'Tâche' })),
+    d.turns.filter(r => !dismissed.has(r.id)).map(r => ({ ...r, title: turnTitle(r.title) || tr('Tâche', 'Task') })),
   )
 }
 
@@ -208,7 +208,7 @@ const svgBar = (t: T, status: TurnRow['status'], label: string, title: string, c
   const draw = () => barSvg({ status, label, title, width, ...bar })
   // En cours : figée par ligne, libellé et largeur (un libellé ou une largeur qui change redessine).
   const source = status === 'running' && rowId ? stableBar(`${rowId}|${label}|${width}`, draw) : draw()
-  const alt = `${title} : ${label}`
+  const alt = `${title}${tr(' : ', ': ')}${label}`
   // Cadre interactif dans tous les états : les animations SMIL de la matrice n'y tournent que là.
   return <Svg source={source} alt={alt} width={width} height={BAR_HEIGHT} isInteractive />
 }
@@ -347,7 +347,8 @@ const agentBand = (t: T, d: Data, a: TurnRow, i: number, columns: number): Rende
   const source = isLive
     ? stableBar(`band|${a.id}|${i}|${action ?? ''}|${width}|${Math.floor(elapsed / (COUNTER_S * 1000))}`, draw)
     : draw()
-  const alt = isLive ? `Agent ${i + 1} : ${a.title} (${a.sub})` : `Agent ${i + 1} : ${a.title} (${a.sub}) · ${time}`
+  const sep = tr(' : ', ': ')
+  const alt = isLive ? `Agent ${i + 1}${sep}${a.title} (${a.sub})` : `Agent ${i + 1}${sep}${a.title} (${a.sub}) · ${time}`
   return <Svg source={source} alt={alt} width={width} height={BAND_H} />
 }
 
@@ -360,7 +361,7 @@ const agentsGroup = (t: T, d: Data, act: Actions, agents: TurnRow[], columns: nu
   const running = agents.filter(a => a.status === 'running').length
   const done = agents.length - running
   const status: TurnRow['status'] = running > 0 ? 'running' : agents.every(a => a.status === 'failed') ? 'failed' : 'done'
-  const label = running > 0 ? `${running} en cours` : `${done} terminés`
+  const label = running > 0 ? `${running} ${tr('en cours', 'running')}` : `${done} ${tr('terminés', 'done')}`
   const ratio = agents.length > 0 ? done / agents.length : 0
   const pct = `${Math.round(ratio * 100)}%`
   const glyph = GLYPH[status]
@@ -383,7 +384,7 @@ const agentsGroup = (t: T, d: Data, act: Actions, agents: TurnRow[], columns: nu
     ...(agents.length > MAX_AGENT_LINES
       ? [
           <Box key="agents-more" paddingLeft={TITLE_WIDTH + 1}>
-            <Text dimColor>{`+ ${agents.length - MAX_AGENT_LINES} autres agents`}</Text>
+            <Text dimColor>{tr(`+ ${agents.length - MAX_AGENT_LINES} autres agents`, `+ ${agents.length - MAX_AGENT_LINES} more agents`)}</Text>
           </Box>,
         ]
       : []),
@@ -399,13 +400,14 @@ const doneNest = (t: T, d: Data, act: Actions, rows: TurnRow[], agentIds: string
   const isOpen = d.deck.isDoneOpen === true
   const failed = rows.filter(r => r.status === 'failed').length
   const count = rows.length + (agentIds.length > 0 ? 1 : 0)
-  const n = (k: number, word: string) => `${k} ${word}${k > 1 ? 's' : ''}`
-  const sub = failed > 0 ? `${n(count - failed, 'terminée')} · ${n(failed, 'bloquée')}` : n(count, 'terminée')
+  const n = (k: number, word: string) => `${k} ${word}${k > 1 && getLang() === 'fr' ? 's' : ''}`
+  const doneWord = tr('terminée', 'finished')
+  const sub = failed > 0 ? `${n(count - failed, doneWord)} · ${n(failed, tr('bloquée', 'stuck'))}` : n(count, doneWord)
 
   return [
     <Box key="row-done-nest" gap={1} alignItems="center">
       <Button key="done-nest" plain onPress={() => void act.toggleDone()}>
-        {`${isOpen ? '▾' : '▸'} Sessions terminées`}
+        {`${isOpen ? '▾' : '▸'} ${tr('Sessions terminées', 'Finished sessions')}`}
       </Button>
       <Text dimColor>{`· ${sub}`}</Text>
       <Box flexGrow={1} />
@@ -480,12 +482,14 @@ const fmtWeekReset = (resetsAt: number, now: number): string => {
   const ms = resetsAt - now
   if (ms > DAY_MS) {
     const dt = new Date(resetsAt)
-    const day = dt.toLocaleDateString('fr-FR', { weekday: 'short' })
-    const time = dt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
-    return `réinit. ${day} ${time}`
+    const locale = tr('fr-FR', 'en-GB')
+    const day = dt.toLocaleDateString(locale, { weekday: 'short' })
+    const time = dt.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+    return `${tr('réinit.', 'resets')} ${day} ${time}`
   }
   const m = Math.max(0, Math.round(ms / 60_000))
-  return m < 60 ? `dans ${m} min` : `dans ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`
+  const left = m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`
+  return `${tr('dans', 'in')} ${left}`
 }
 
 /** Les morceaux de la ligne d'usage : contexte (avec sa couleur), 5 h, 7 j, coût. */
@@ -497,14 +501,14 @@ const jaugeParts = (d: Data) => {
   const week = d.limits.find(l => l.kind === 'seven_day')
   return {
     pct,
-    ctx: win > 0 ? `Contexte ${fmtTokFr(tokens)} / ${fmtTokFr(win)} (${Math.round(pct)} %)` : `Contexte ${Math.round(pct)} %`,
-    five: five ? `5 h${five.resetsAt ? ` : ${fmtRemaining(five.resetsAt - d.now)}` : ''} · ${Math.round(five.pct)} %` : undefined,
+    ctx: win > 0 ? `${tr('Contexte', 'Context')} ${fmtTokFr(tokens)} / ${fmtTokFr(win)} (${Math.round(pct)} %)` : `${tr('Contexte', 'Context')} ${Math.round(pct)} %`,
+    five: five ? `5 h${five.resetsAt ? `${tr(' : ', ': ')}${fmtRemaining(five.resetsAt - d.now)}` : ''} · ${Math.round(five.pct)} %` : undefined,
     week: week
-      ? `7 j ${Math.round(week.pct)} %${week.resetsAt ? ` (${fmtWeekReset(week.resetsAt, d.now)})` : ''}`
+      ? `${tr('7 j', '7 d')} ${Math.round(week.pct)} %${week.resetsAt ? ` (${fmtWeekReset(week.resetsAt, d.now)})` : ''}`
       : undefined,
-    cost: `≈ ${frNumber(d.cost)} $ (prix API)`,
-    cache: d.exchange?.cachePct === undefined ? undefined : `cache lu ${d.exchange.cachePct} %`,
-    last: d.exchange?.at === undefined ? undefined : `dernier échange ${fmtAgo(d.now - d.exchange.at)}`,
+    cost: tr(`≈ ${num(d.cost, 2)} $ (prix API)`, `≈ $${num(d.cost, 2)} (API prices)`),
+    cache: d.exchange?.cachePct === undefined ? undefined : tr(`cache lu ${d.exchange.cachePct} %`, `cache reused ${d.exchange.cachePct}%`),
+    last: d.exchange?.at === undefined ? undefined : `${tr('dernier échange', 'last exchange')} ${fmtAgo(d.now - d.exchange.at)}`,
   }
 }
 
@@ -552,17 +556,17 @@ export const toolsRow = (t: T, d: Data, act: Actions): RenderElement => {
     <Box key="tools" gap={1}>
       {f.stylo && (
         <Button key="stylo" onPress={() => void act.improve()}>
-          ✎ Améliorer le prompt
+          {tr('✎ Améliorer le prompt', '✎ Improve the prompt')}
         </Button>
       )}
       {d.deck.lastDraft && (
         <Button key="undo" plain onPress={() => void act.undoDraft()}>
-          ↩ Annuler
+          {tr('↩ Annuler', '↩ Undo')}
         </Button>
       )}
       {f.relais && (
         <Button key="relais" onPress={() => void act.relay()}>
-          {d.relay.status === 'writing' ? '⇄ Relais en cours…' : '⇄ Passer le relais'}
+          {d.relay.status === 'writing' ? tr('⇄ Relais en cours…', '⇄ Handing over…') : tr('⇄ Passer le relais', '⇄ Hand over')}
         </Button>
       )}
       {f.relais && f.autoRelay && <Text dimColor>{`auto ≥ ${f.relayPct} %`}</Text>}
@@ -582,24 +586,24 @@ export const chipsRow = (t: T, d: Data, act: Actions): RenderElement => {
       {/* Pilote : propre à la session (pas un réglage mémorisé), d'où un bouton à part. */}
       {d.pilote.isOn ? (
         <Button key="chip-pilote" variant="primary" onPress={() => void act.togglePilote()}>
-          Pilote
+          {tr('Pilote', 'Pilot')}
         </Button>
       ) : (
         <Button key="chip-pilote" plain dimColor onPress={() => void act.togglePilote()}>
-          Pilote
+          {tr('Pilote', 'Pilot')}
         </Button>
       )}
       {/* Mode autonome : propre à la session, déclenché par la personne seulement. */}
       {d.orga.auto ? (
         <Button key="chip-auto" variant="primary" onPress={() => void act.toggleAuto()}>
-          {`Autonome ${fmtHours(autonomyOf(d).hours)}`}
+          {`${tr('Autonome', 'Autonomous')} ${fmtHours(autonomyOf(d).hours)}`}
         </Button>
       ) : (
         <Button key="chip-auto" plain dimColor onPress={() => void act.toggleAuto()}>
-          Autonome
+          {tr('Autonome', 'Autonomous')}
         </Button>
       )}
-      {CHIPS.map(({ key, label }) =>
+      {chips().map(({ key, label }) =>
         // N'écrire que les propriétés posées : l'app refuse `plain` présent avec une autre valeur que `true`.
         f[key] ? (
           <Button key={`chip-${key}`} variant="primary" onPress={() => void act.toggleFeature(key)}>
@@ -626,9 +630,9 @@ export const gearRow = (t: T, d: Data, act: Actions): RenderElement => {
   return (
     <Box key="gear-row" gap={1} flexWrap="wrap">
       <Button key="set-autoRelay" plain onPress={() => void act.toggleFeature('autoRelay')}>
-        {`${f.autoRelay ? '●' : '○'} Relais auto`}
+        {`${f.autoRelay ? '●' : '○'} ${tr('Relais auto', 'Auto handover')}`}
       </Button>
-      <Text dimColor>Seuil</Text>
+      <Text dimColor>{tr('Seuil', 'Threshold')}</Text>
       <Button key="relay-minus" plain onPress={() => void act.stepRelayPct(-RELAY_STEP)}>
         −
       </Button>

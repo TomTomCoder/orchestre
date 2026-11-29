@@ -109,6 +109,10 @@ Par défaut, un sous-agent ne peut pas lancer ses propres sous-agents. Pour prof
 
 L'onglet « Délégation » du volet vous le rappelle si le réglage manque.
 
+### Choisir la langue
+
+L'interface existe en français et en anglais. Elle suit le réglage `language` de Claude Code, et passe en anglais s'il est absent. Pour forcer le français, réglez l'option **Langue / Language** du mod sur `fr` (dans les réglages du plugin).
+
 ### Vérifier l'installation
 
 Ouvrez une session et envoyez un message. Le **FIL** apparaît au-dessus de la saisie, avec une barre pour votre tour, et la **jauge** s'affiche dessous. Tapez `/orchestre` : le volet s'ouvre sur l'onglet « Chantiers ».
@@ -239,9 +243,11 @@ L'option **Relais auto** (⚙) déclenche le relais toute seule au-delà d'un se
 | **Usage** | Fenêtres de 5 h et de 7 jours, historique sur 4 semaines, répartition par modèle. |
 | **Projet** | Le fichier `docs/etat-projet.md`, que chaque agent met à jour en fin de tâche (modèle dans `docs/etat-projet.modele.md`). |
 
-### Option du mod : motifs sensibles
+### Options du mod
 
-L'option **Motifs sensibles** (`sensitivePatterns`) liste les commandes que la garde retient. Ce sont des expressions régulières séparées par `;`, testées sur `Outil: commande`. Par défaut, elle couvre :
+**Langue / Language** (`language`) : `auto` (par défaut : réglage `language` de Claude Code, anglais sinon), `fr` ou `en`.
+
+**Motifs sensibles** (`sensitivePatterns`) liste les commandes que la garde retient. Ce sont des expressions régulières séparées par `;`, testées sur `Outil: commande`. Par défaut, elle couvre :
 - `git push`, `rm -r` et `rm -f`, `git reset --hard`, `DROP TABLE` et `DROP DATABASE` ;
 - les migrations ;
 - les déploiements (`deploy`, `kubectl apply`, `terraform apply`, `vercel --prod`…) ;

@@ -51,6 +51,7 @@ type On = Parameters<TestBody>[1]
 const engine = (on: On, agents: () => unknown[], store: Record<string, unknown> = {}) => {
   const clock = mock.clock(on, { now: 2_000_000 })
   mock.store(on, store)
+  on('settings.read', () => ({ value: { language: 'french' } as never })) // interface en français pour ces tests
   on('session.id', () => ({ value: 'abcdef123456' }))
   on('session.root', () => ({ value: '/repo' }))
   on('command.register', () => ({ value: { command: 'orchestre' } }))

@@ -74,6 +74,7 @@ const DONE = row({})
 const engine = (on: On, world: { agents: unknown[] }, store: Record<string, unknown> = {}) => {
   const clock = mock.clock(on, { now: NOW })
   mock.store(on, store)
+  on('settings.read', () => ({ value: { language: 'french' } as never })) // interface en français pour ces tests
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: `${SESSION}3456` }))
   on('session.root', () => ({ value: '/repo' }))

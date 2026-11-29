@@ -4,6 +4,7 @@
  */
 import type { Features, Rec, TurnRow, TurnStatus } from '../types'
 import { modelShort } from './lib'
+import { num, tr } from './i18n'
 
 // ---- constantes ----------------------------------------------------------------
 
@@ -67,12 +68,12 @@ export const fmtDur = (ms: number) => {
 export const fmtRemaining = (ms: number) => {
   const m = Math.max(0, Math.round(ms / 60_000))
   const h = Math.floor(m / 60)
-  return h > 0 ? `${h} h ${String(m % 60).padStart(2, '0')} restantes` : `${m} min restantes`
+  return h > 0 ? `${h} h ${String(m % 60).padStart(2, '0')} ${tr('restantes', 'left')}` : `${m} min ${tr('restantes', 'left')}`
 }
 
 /** `109 k`, `1,0 M` : virgule décimale. */
 export const fmtTokFr = (n: number) =>
-  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace('.', ',')} M` : `${Math.round(n / 1000)} k`
+  n >= 1_000_000 ? `${num(n / 1_000_000)} M` : `${Math.round(n / 1000)} k`
 
 /** Part (0-100) de l'entrée d'un tour servie par le cache ; undefined sans entrée comptée. */
 export const cacheReadPct = (
@@ -85,61 +86,65 @@ export const cacheReadPct = (
 /** `il y a 1 s`, `il y a 4 min`, `il y a 2 h`. */
 export const fmtAgo = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000))
-  return s < 60 ? `il y a ${s} s` : s < 3600 ? `il y a ${Math.floor(s / 60)} min` : `il y a ${Math.floor(s / 3600)} h`
+  const v = s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`
+  return tr(`il y a ${v}`, `${v} ago`)
 }
 
 // ---- FIL : lignes et grain animé ------------------------------------------------
 
 export const isFinished = (s: TurnStatus) => s !== 'running'
 
-/** Nom d'outil -> action affichée dans la pastille, en français (comme « Lecture », « Commande »). */
-const ACTION_FR: Record<string, string> = {
-  Read: 'Lecture',
-  Bash: 'Commande',
-  Edit: 'Édition',
-  MultiEdit: 'Édition',
-  NotebookEdit: 'Édition',
-  Write: 'Écriture',
-  Grep: 'Recherche',
-  Glob: 'Recherche',
-  WebFetch: 'Web',
-  WebSearch: 'Recherche web',
-  Agent: 'Sous-agent',
-  Task: 'Sous-agent',
-  TodoWrite: 'Plan',
-  AskUserQuestion: 'Question',
-  Skill: 'Compétence',
+/** Nom d'outil -> action affichée dans la pastille [français, anglais] (« Lecture » / « Reading »…). */
+const ACTIONS: Record<string, [string, string]> = {
+  Read: ['Lecture', 'Reading'],
+  Bash: ['Commande', 'Command'],
+  Edit: ['Édition', 'Editing'],
+  MultiEdit: ['Édition', 'Editing'],
+  NotebookEdit: ['Édition', 'Editing'],
+  Write: ['Écriture', 'Writing'],
+  Grep: ['Recherche', 'Searching'],
+  Glob: ['Recherche', 'Searching'],
+  WebFetch: ['Web', 'Web'],
+  WebSearch: ['Recherche web', 'Web search'],
+  Agent: ['Sous-agent', 'Sub-agent'],
+  Task: ['Sous-agent', 'Sub-agent'],
+  TodoWrite: ['Plan', 'Plan'],
+  AskUserQuestion: ['Question', 'Question'],
+  Skill: ['Compétence', 'Skill'],
 }
 
 /** Libellé court d'une action : outil connu traduit, outil MCP -> « Outil », sinon tel quel. */
-export const actionLabel = (action: string): string =>
-  ACTION_FR[action] ?? (action.startsWith('mcp__') ? 'Outil' : action)
+export const actionLabel = (action: string): string => {
+  const known = ACTIONS[action]
+  if (known) return tr(...known)
+  return action.startsWith('mcp__') ? tr('Outil', 'Tool') : action
+}
 
 /** Texte de la pastille : l'action en cours, ou `✓ 1m52s` / `✕ 8s` une fois fini. */
 export const pillLabel = (r: TurnRow, now: number): string =>
   r.status === 'running'
-    ? actionLabel(r.action || 'En cours')
+    ? actionLabel(r.action || tr('En cours', 'Running'))
     : `${r.status === 'done' ? '✓' : '✕'} ${fmtDur((r.end ?? now) - r.start)}`
 
 /** Titres des tours lancés par un message système (rapport d'agent, notification) au lieu du texte brut. */
-const SYSTEM_TURNS: [RegExp, string][] = [
-  [/^\s*<agent-message/, "Rapport d'un sous-agent"],
-  [/^\s*<task-notification/, 'Notification de tâche'],
-  [/^\s*<system-reminder/, 'Rappel système'],
-  [/^\s*<ci-monitor-event/, 'Événement CI'],
-  [/^\s*<side-sessions-event/, 'Session parallèle'],
+const SYSTEM_TURNS: [RegExp, string, string][] = [
+  [/^\s*<agent-message/, "Rapport d'un sous-agent", 'Sub-agent report'],
+  [/^\s*<task-notification/, 'Notification de tâche', 'Task notification'],
+  [/^\s*<system-reminder/, 'Rappel système', 'System reminder'],
+  [/^\s*<ci-monitor-event/, 'Événement CI', 'CI event'],
+  [/^\s*<side-sessions-event/, 'Session parallèle', 'Parallel session'],
 ]
 
 /** Le tour vient d'un message système balisé (notification, rappel...), pas de la personne. */
 export const isSystemTurn = (text: string) => /^\s*</.test(text)
 
 /** Titres donnés aux tours système : un chantier qui en porte un attend encore son vrai titre. */
-export const SYSTEM_TITLES: readonly string[] = SYSTEM_TURNS.map(([, title]) => title)
+export const SYSTEM_TITLES: readonly string[] = SYSTEM_TURNS.flatMap(([, fr, en]) => [fr, en])
 
 /** Titre lisible d'un tour : le texte de l'utilisateur, ou un nom pour les messages système balisés. */
 export const turnTitle = (text: string): string => {
   const known = SYSTEM_TURNS.find(([re]) => re.test(text))
-  if (known) return known[1]
+  if (known) return tr(known[1], known[2])
   return text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
@@ -201,19 +206,23 @@ export const pruneRows = (rows: readonly TurnRow[], now: number): TurnRow[] =>
 
 // ---- CAP : pistes de relance (fixes, choisies par l'utilisateur) -------------------
 
-export const CAP_TRACKS: readonly string[] = [
-  "Résume ce qui vient d'être fait en quelques lignes",
-  'Quelle est la prochaine étape logique ?',
-  'Analyse toutes les sessions et sous-sessions',
-  'Analyse toutes les sessions et sous-sessions, et pose-moi des questions progressivement pour chaque session afin de décider et te permettre d’avancer en autonomie',
+export const capTracks = (): string[] => [
+  tr("Résume ce qui vient d'être fait en quelques lignes", 'Summarise what has just been done in a few lines'),
+  tr('Quelle est la prochaine étape logique ?', 'What is the next logical step?'),
+  tr('Analyse toutes les sessions et sous-sessions', 'Analyse all sessions and sub-sessions'),
+  tr(
+    'Analyse toutes les sessions et sous-sessions, et pose-moi des questions progressivement pour chaque session afin de décider et te permettre d’avancer en autonomie',
+    'Analyse all sessions and sub-sessions, and ask me questions one session at a time so I can decide and you can move forward on your own',
+  ),
 ]
 
 // ---- STYLO : réécriture structurée du prompt ----------------------------------------
 
-export const IMPROVE_MARK = '## Objectif'
+/** Première ligne d'un prompt déjà amélioré (dans l'une ou l'autre langue) : il est rendu tel quel. */
+const IMPROVE_MARKS = ['## Objectif', '## Goal']
 
 const CONSTRAINT =
-  /\b(sans|ne pas|jamais|toujours|doit|doivent|il faut|obligatoire|maximum|minimum|au moins|au plus|uniquement|seulement|évite|n'oublie)\b/i
+  /\b(sans|ne pas|jamais|toujours|doit|doivent|il faut|obligatoire|maximum|minimum|au moins|au plus|uniquement|seulement|évite|n'oublie|without|never|always|must|should|required|at least|at most|only|avoid|don't|do not)\b/i
 
 const sentences = (text: string): string[] =>
   text
@@ -232,7 +241,7 @@ const bullets = (title: string, items: readonly string[]) =>
  */
 export const improvePrompt = (text: string): string => {
   const raw = text.trim()
-  if (!raw || raw.includes(IMPROVE_MARK)) return raw
+  if (!raw || IMPROVE_MARKS.some(m => raw.includes(m))) return raw
   const parts = sentences(raw)
   const goal = parts.find(s => !CONSTRAINT.test(s)) ?? parts[0] ?? raw
   const rest = parts.filter(s => s !== goal)
@@ -240,17 +249,17 @@ export const improvePrompt = (text: string): string => {
   const context = rest.filter(s => !CONSTRAINT.test(s))
 
   return [
-    IMPROVE_MARK,
+    tr(...(IMPROVE_MARKS as [string, string])),
     goal,
     '',
-    ...bullets('Contexte', context),
-    ...bullets('Contraintes', rules),
-    ...bullets('Méthode', [
-      "S'appuyer sur mes données, mes fichiers et mes notes avant de répondre ; ne rien inventer.",
-      'Expliquer le raisonnement derrière chaque conclusion.',
-      "Signaler ce qui manque ou reste ambigu, et me poser la question plutôt que de supposer.",
+    ...bullets(tr('Contexte', 'Context'), context),
+    ...bullets(tr('Contraintes', 'Constraints'), rules),
+    ...bullets(tr('Méthode', 'Method'), [
+      tr("S'appuyer sur mes données, mes fichiers et mes notes avant de répondre ; ne rien inventer.", 'Rely on my data, files and notes before answering; make nothing up.'),
+      tr('Expliquer le raisonnement derrière chaque conclusion.', 'Explain the reasoning behind each conclusion.'),
+      tr("Signaler ce qui manque ou reste ambigu, et me poser la question plutôt que de supposer.", 'Point out anything missing or ambiguous, and ask me rather than assume.'),
     ]),
-    ...bullets('Résultat attendu', ['Une réponse structurée et priorisée, avec les prochaines étapes.']),
+    ...bullets(tr('Résultat attendu', 'Expected result'), [tr('Une réponse structurée et priorisée, avec les prochaines étapes.', 'A structured, prioritised answer, with next steps.')]),
   ]
     .join('\n')
     .trimEnd()
@@ -267,21 +276,37 @@ export const relayFileName = (ms: number) => {
 
 /** Demande envoyée au modèle : écrire le fichier de passation (le seul moment où le relais coûte des tokens). */
 export const handoffPrompt = (file: string) =>
-  [
-    `Passe le relais : écris le fichier \`${file}\` à la racine du dossier de travail avec l'outil Write, en français, concis, avec exactement ces sections :`,
-    '## Objectif',
-    '## Contraintes permanentes',
-    '## Ce qui est fait',
-    '## État actuel',
-    '## Décisions prises',
-    '## Prochaines étapes',
-    '## Blocages',
-    "Base-toi uniquement sur cette conversation et sur les fichiers déjà lus. N'exécute aucune autre action et réponds seulement « Relais écrit ».",
-  ].join('\n')
+  tr(
+    [
+      `Passe le relais : écris le fichier \`${file}\` à la racine du dossier de travail avec l'outil Write, en français, concis, avec exactement ces sections :`,
+      '## Objectif',
+      '## Contraintes permanentes',
+      '## Ce qui est fait',
+      '## État actuel',
+      '## Décisions prises',
+      '## Prochaines étapes',
+      '## Blocages',
+      "Base-toi uniquement sur cette conversation et sur les fichiers déjà lus. N'exécute aucune autre action et réponds seulement « Relais écrit ».",
+    ].join('\n'),
+    [
+      `Hand over: write the file \`${file}\` at the root of the working folder with the Write tool, in English, concisely, with exactly these sections:`,
+      '## Goal',
+      '## Standing constraints',
+      '## What is done',
+      '## Current state',
+      '## Decisions taken',
+      '## Next steps',
+      '## Blockers',
+      'Base it only on this conversation and on files already read. Take no other action and reply only “Handover written”.',
+    ].join('\n'),
+  )
 
 /** Message de reprise pré-rempli dans le champ une fois la conversation vidée. */
 export const resumeMessage = (file: string) =>
-  `Reprends le travail à partir de \`${file}\` : lis-le d'abord, résume en 3 lignes où nous en sommes, puis continue avec la première des prochaines étapes.`
+  tr(
+    `Reprends le travail à partir de \`${file}\` : lis-le d'abord, résume en 3 lignes où nous en sommes, puis continue avec la première des prochaines étapes.`,
+    `Pick the work up from \`${file}\`: read it first, sum up where we are in 3 lines, then carry on with the first of the next steps.`,
+  )
 
 // ---- FIL : un sous-agent d'orchestre vu comme une ligne -------------------------------
 

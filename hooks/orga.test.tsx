@@ -6,8 +6,8 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import type { Chantier, Limit, Sample } from '../types'
-import { LEVEL1_RULE, LEVELS_DEFAULT, autonomyHours, isComplex, modelFor, nextModel, upsertChantier } from './autonomie'
-import { LAUNCH_OPTIONS, PILOTE_TOOL_FULL } from './pilote-lib'
+import { LEVELS_DEFAULT, level1Rule, autonomyHours, isComplex, modelFor, nextModel, upsertChantier } from './autonomie'
+import { launchOptions, PILOTE_TOOL_FULL } from './pilote-lib'
 
 type Dollar = Parameters<TestBody>[0]
 type On = Parameters<TestBody>[1]
@@ -88,9 +88,10 @@ const PANE = {
 const MODES = { plugin: 'orchestre', component: 'SessionMode', requestId: 'modes', props: { modes: [] } } as const
 
 /** Décor : moteur muet ; `agent.spawn` note ce que le moteur reçoit ; profondeur de délégation `depth`. */
-const world = (on: On, depth = 2, choice: string = LAUNCH_OPTIONS[0]) => {
+const world = (on: On, depth = 2, choice: string = launchOptions()[0]!) => {
   const clock = mock.clock(on, { now: 2_000_000 })
   mock.store(on, {})
+  on('settings.read', () => ({ value: { language: 'french' } as never })) // interface en français pour ces tests
   const spawned: { model?: string; prompt: string }[] = []
   const asked: string[] = []
   on('session.id', () => ({ value: 'abcdef123456' }))
@@ -131,7 +132,7 @@ test('agent.spawn : niveau 1 en Sonnet avec la consigne d’orchestration, nivea
   await $.agent.spawn(spawn('Chantier : API de facturation'))
   await $.agent.spawn(spawn('Renomme la fonction total', 'ag1'))
   expect(spawned[0]?.model).toBe('sonnet')
-  expect(spawned[0]?.prompt).toContain(LEVEL1_RULE.trim().split('\n')[0]!)
+  expect(spawned[0]?.prompt).toContain(level1Rule().trim().split('\n')[0]!)
   expect(spawned[1]?.model).toBe('haiku')
   expect(spawned[1]?.prompt).not.toContain('niveau 1')
 })
@@ -182,7 +183,7 @@ test('chantiers : la session en cours apparaît, un chantier ajouté va dans « 
 })
 
 test('pilote : « Planifier pour plus tard » range le plan dans « plan défini » et éteint le pilote', async ($, on) => {
-  world(on, 2, LAUNCH_OPTIONS[3])
+  world(on, 2, launchOptions()[3])
   await start($)
   await $.command.run({ command: 'pilote' } as never)
   const ran = await $.tool.call({ tool: PILOTE_TOOL_FULL, action: 'cadrage_fini', resume: 'Plan : migrer les factures' } as never)

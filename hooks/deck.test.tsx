@@ -13,7 +13,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import type { TurnRow } from '../types'
-import { COL, cacheReadPct, dots, fmtAgo, gaugeColor, improvePrompt, relayFileName, CAP_TRACKS, track } from './deck-lib'
+import { COL, cacheReadPct, dots, fmtAgo, gaugeColor, improvePrompt, relayFileName, capTracks, track } from './deck-lib'
 import { agentBandSvg, barSvg } from './deck-svg'
 
 type Dollar = Parameters<TestBody>[0]
@@ -118,6 +118,7 @@ const engine = (on: On, world: World, store: Record<string, unknown> = {}) => {
   const calls: Calls = { submits: [], fills: [], runs: [], plays: 0 }
   const clock = mock.clock(on, { now: 2_000_000 })
   mock.store(on, store)
+  on('settings.read', () => ({ value: { language: 'french' } as never })) // interface en français pour ces tests
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 'abcdef123456' }))
   on('session.root', () => ({ value: '/repo' }))
@@ -198,8 +199,8 @@ test('track : largeur constante, pastille mobile en cours, rangée à droite une
 })
 
 test('CAP_TRACKS : les 4 pistes fixes demandées', () => {
-  expect(CAP_TRACKS).toHaveLength(4)
-  expect(CAP_TRACKS[2]).toBe('Analyse toutes les sessions et sous-sessions')
+  expect(capTracks()).toHaveLength(4)
+  expect(capTracks()[2]).toBe('Analyse toutes les sessions et sous-sessions')
 })
 
 test('improvePrompt : sections, consignes ajoutées, idempotent', () => {

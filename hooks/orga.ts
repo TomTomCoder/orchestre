@@ -7,9 +7,10 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Chantier, ChantierStatus, EngineFacts, Levels } from '../types'
-import { LEVEL1_RULE, LEVELS_DEFAULT, MAIN_RULE, levelOf, modelFor, nextModel, upsertChantier } from './autonomie'
+import { LEVELS_DEFAULT, level1Rule, levelOf, mainRule, modelFor, nextModel, upsertChantier } from './autonomie'
 import { SYSTEM_TITLES, isSystemTurn, turnTitle } from './deck-lib'
 import { clip } from './lib'
+import { tr } from './i18n'
 
 type Dollar = EngineInterface
 type SpawnInput = {
@@ -113,7 +114,11 @@ export function orgaActions($: Dollar, launch: (task: string) => Promise<unknown
   toggleAuto: async () => {
     const isOn = !(await read($, autoAtom))
     await update($, autoAtom, () => isOn)
-    $.ui.toast(isOn ? 'Mode autonome : la garde ne pose plus de question (commandes destructrices refusées).' : 'Mode autonome coupé : la garde demande de nouveau.')
+    $.ui.toast(
+      isOn
+        ? tr('Mode autonome : la garde ne pose plus de question (commandes destructrices refusées).', 'Autonomous mode: the guard no longer asks (destructive commands refused).')
+        : tr('Mode autonome coupé : la garde demande de nouveau.', 'Autonomous mode off: the guard asks again.'),
+    )
   },
   toggleLevels: async () => {
     const next = { ...(await read($, levelsAtom)) }
@@ -142,7 +147,7 @@ export function orgaActions($: Dollar, launch: (task: string) => Promise<unknown
     if (!c) return
     await writeChantier($, id, () => undefined)
     await markSelf($, { title: c.title, plan: c.plan, status: 'en-cours' })
-    const task = c.status === 'planifie' && c.plan ? `${c.title}\n\nPlan déjà validé :\n${c.plan}` : c.plan ?? c.title
+    const task = c.status === 'planifie' && c.plan ? `${c.title}\n\n${tr('Plan déjà validé :', 'Plan already approved:')}\n${c.plan}` : c.plan ?? c.title
     await launch(task)
   },
   }
@@ -174,13 +179,13 @@ export async function withLevel<E extends SpawnInput>($: Dollar, e: E): Promise<
   const level = levelOf(e.parentAgentId)
   const model = modelFor(levels, level, e.prompt, e.model)
   const depth = (await read($, factsAtom)).depth ?? 1
-  const prompt = level === 1 && depth >= DEPTH_FOR_LEVEL2 ? `${e.prompt}\n${LEVEL1_RULE}` : e.prompt
+  const prompt = level === 1 && depth >= DEPTH_FOR_LEVEL2 ? `${e.prompt}\n${level1Rule()}` : e.prompt
   return { ...e, model, prompt }
 }
 
 /** Consigne de niveau 0 pour le prompt système (vide quand les niveaux sont coupés). */
 export async function orgaSections($: Dollar) {
-  return (await read($, levelsAtom)).isOn ? [{ id: 'orchestre:niveaux', text: MAIN_RULE, scope: 'session' as const }] : []
+  return (await read($, levelsAtom)).isOn ? [{ id: 'orchestre:niveaux', text: mainRule(), scope: 'session' as const }] : []
 }
 
 /** Début d'un tour principal : le chantier de la session est créé (titre tiré du message) ou rafraîchi. */

@@ -6,11 +6,12 @@
 import type { RenderElement } from 'claude-code'
 
 import type { Chantier, LevelModel } from '../types'
-import { MODEL_LABEL, STALE_MS, autonomyHours, byStatus, fmtHours } from './autonomie'
+import { modelLabel, STALE_MS, autonomyHours, byStatus, fmtHours } from './autonomie'
 import { COL, fmtAgo } from './deck-lib'
 import { clip } from './lib'
 import { isAutonomous } from './pilote-lib'
 import type { Actions, Data, T } from './tab-types'
+import { tr } from './i18n'
 
 const PLAN_MAX = 140
 const DEPTH_FOR_LEVEL2 = 2
@@ -30,7 +31,7 @@ const item = (t: T, d: Data, act: Actions, c: Chantier): RenderElement => {
   const { Box, Text, Button } = t
   const isStale = c.status === 'en-cours' && d.now - c.at > STALE_MS
   const isSelf = c.id === d.orga.self
-  const where = c.session ? `session ${c.session}${isSelf ? ' (celle-ci)' : ''} · ` : ''
+  const where = c.session ? `session ${c.session}${isSelf ? tr(' (celle-ci)', ' (this one)') : ''} · ` : ''
 
   return (
     <Box key={`ch-${c.id}`} flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
@@ -39,24 +40,24 @@ const item = (t: T, d: Data, act: Actions, c: Chantier): RenderElement => {
         <Box flexGrow={1} />
         {c.status === 'planifie' && (
           <Button key={`ch-go-${c.id}`} variant="primary" onPress={() => void act.launchChantier(c.id)}>
-            ▶ Lancer ici
+            {tr('▶ Lancer ici', '▶ Start here')}
           </Button>
         )}
         {c.status === 'a-definir' && (
           <Button key={`ch-plan-${c.id}`} onPress={() => void act.launchChantier(c.id)}>
-            Cadrer ici
+            {tr('Cadrer ici', 'Scope here')}
           </Button>
         )}
         {c.status === 'en-cours' && (
           <Button key={`ch-done-${c.id}`} plain onPress={() => void act.setChantier(c.id, 'fini')}>
-            ✓ Terminé
+            {tr('✓ Terminé', '✓ Done')}
           </Button>
         )}
         <Button key={`ch-del-${c.id}`} plain onPress={() => void act.removeChantier(c.id)}>
           ✕
         </Button>
       </Box>
-      <Text dimColor size="caption">{`${where}${isStale ? 'inactive · ' : ''}${fmtAgo(d.now - c.at)}`}</Text>
+      <Text dimColor size="caption">{`${where}${isStale ? tr('inactive · ', 'inactive · ') : ''}${fmtAgo(d.now - c.at)}`}</Text>
       {c.plan && c.status !== 'en-cours' && <Text dimColor wrap="wrap">{clip(c.plan, PLAN_MAX)}</Text>}
     </Box>
   )
@@ -83,22 +84,22 @@ export const chantiersTab = (t: T, d: Data, act: Actions): RenderElement => {
     <Box flexDirection="column" gap={1}>
       <Box key="autonomie" flexDirection="column" borderStyle="round" borderColor={isAuto ? COL.violet : undefined} borderDimColor={!isAuto} padding={1}>
         <Box gap={1} alignItems="center">
-          <Text bold>{`Autonomie estimée : ${a.hours > 0 ? fmtHours(a.hours) : '0 h'}`}</Text>
+          <Text bold>{`${tr('Autonomie estimée', 'Estimated autonomy')}${tr(' : ', ': ')}${a.hours > 0 ? fmtHours(a.hours) : '0 h'}`}</Text>
           <Box flexGrow={1} />
           {isAuto ? (
-            <Button key="auto-toggle" variant="primary" onPress={() => void act.toggleAuto()}>Autonome</Button>
+            <Button key="auto-toggle" variant="primary" onPress={() => void act.toggleAuto()}>{tr('Autonome', 'Autonomous')}</Button>
           ) : (
-            <Button key="auto-toggle" onPress={() => void act.toggleAuto()}>Passer en autonome</Button>
+            <Button key="auto-toggle" onPress={() => void act.toggleAuto()}>{tr('Passer en autonome', 'Go autonomous')}</Button>
           )}
         </Box>
-        <Text dimColor size="caption">{`Limite : ${a.why}.`}</Text>
-        {isAuto && <Text dimColor size="caption">Garde coupée pour cette session ; commandes destructrices refusées, déploiement seulement par le pilote.</Text>}
+        <Text dimColor size="caption">{`${tr('Limite : ', 'Limit: ')}${a.why}.`}</Text>
+        {isAuto && <Text dimColor size="caption">{tr('Garde coupée pour cette session ; commandes destructrices refusées, déploiement seulement par le pilote.', 'Guard off for this session; destructive commands refused, deployment only through the pilot.')}</Text>}
       </Box>
-      {group(t, d, act, 'g-run', 'En cours d’implémentation', byStatus(list, 'en-cours'), 'Aucune session en cours.')}
-      {group(t, d, act, 'g-plan', 'Prochaines · plan défini', byStatus(list, 'planifie'), 'Aucun plan en attente. « Planifier pour plus tard » au feu vert du pilote en range un ici.')}
-      {group(t, d, act, 'g-todo', 'Prochaines · plan à définir', byStatus(list, 'a-definir'), 'Rien à cadrer.')}
-      <Input key="ch-new" placeholder="Nouveau chantier…" onSubmit={v => void act.addChantier(v)} />
-      <Text dimColor size="caption">{`Terminés : ${byStatus(list, 'fini').length}`}</Text>
+      {group(t, d, act, 'g-run', tr('En cours d’implémentation', 'In progress'), byStatus(list, 'en-cours'), tr('Aucune session en cours.', 'No session in progress.'))}
+      {group(t, d, act, 'g-plan', tr('Prochaines · plan défini', 'Upcoming · plan ready'), byStatus(list, 'planifie'), tr('Aucun plan en attente. « Planifier pour plus tard » au feu vert du pilote en range un ici.', 'No plan waiting. “Plan for later” at the pilot’s green light files one here.'))}
+      {group(t, d, act, 'g-todo', tr('Prochaines · plan à définir', 'Upcoming · plan to scope'), byStatus(list, 'a-definir'), tr('Rien à cadrer.', 'Nothing to scope.'))}
+      <Input key="ch-new" placeholder={tr('Nouveau chantier…', 'New workstream…')} onSubmit={v => void act.addChantier(v)} />
+      <Text dimColor size="caption">{`${tr('Terminés : ', 'Done: ')}${byStatus(list, 'fini').length}`}</Text>
     </Box>
   )
 }
@@ -112,34 +113,34 @@ export const levelsBox = (t: T, d: Data, act: Actions): RenderElement => {
     <Box key={`lvl-${n}`} gap={1} alignItems="center">
       <Text>{label}</Text>
       <Box flexGrow={1} />
-      <Button key={`lvl-${n}-model`} onPress={() => void act.cycleLevel(n)}>{MODEL_LABEL[m]}</Button>
+      <Button key={`lvl-${n}-model`} onPress={() => void act.cycleLevel(n)}>{modelLabel(m)}</Button>
     </Box>
   )
 
   return (
     <Box key="levels" flexDirection="column" gap={1} borderStyle="round" borderDimColor padding={1}>
       <Box gap={1} alignItems="center">
-        <Text bold>Niveaux d’agents</Text>
+        <Text bold>{tr('Niveaux d’agents', 'Agent levels')}</Text>
         <Box flexGrow={1} />
         {levels.isOn ? (
-          <Button key="lvl-toggle" variant="primary" onPress={() => void act.toggleLevels()}>Actifs</Button>
+          <Button key="lvl-toggle" variant="primary" onPress={() => void act.toggleLevels()}>{tr('Actifs', 'On')}</Button>
         ) : (
-          <Button key="lvl-toggle" plain dimColor onPress={() => void act.toggleLevels()}>Inactifs</Button>
+          <Button key="lvl-toggle" plain dimColor onPress={() => void act.toggleLevels()}>{tr('Inactifs', 'Off')}</Button>
         )}
       </Box>
       <Box gap={1}>
-        <Text>Niveau 0 · session principale</Text>
+        <Text>{tr('Niveau 0 · session principale', 'Level 0 · main session')}</Text>
         <Box flexGrow={1} />
-        <Text dimColor>{facts.mainModel ?? 'modèle inconnu'}</Text>
+        <Text dimColor>{facts.mainModel ?? tr('modèle inconnu', 'unknown model')}</Text>
       </Box>
-      {row(1, 'Niveau 1 · orchestration (un par chantier)', levels.n1)}
-      {row(2, 'Niveau 2 · exécution (tâches unitaires)', levels.n2)}
+      {row(1, tr('Niveau 1 · orchestration (un par chantier)', 'Level 1 · orchestration (one per workstream)'), levels.n1)}
+      {row(2, tr('Niveau 2 · exécution (tâches unitaires)', 'Level 2 · execution (individual tasks)'), levels.n2)}
       {facts.mainModel && !/opus/i.test(facts.mainModel) && (
-        <Text color={COL.yellow} size="caption">Le niveau 0 devrait tourner sur Opus : choisis-le dans le sélecteur de modèle de l’app.</Text>
+        <Text color={COL.yellow} size="caption">{tr('Le niveau 0 devrait tourner sur Opus : choisis-le dans le sélecteur de modèle de l’app.', 'Level 0 should run on Opus: pick it in the app’s model picker.')}</Text>
       )}
       {depth !== undefined && depth < DEPTH_FOR_LEVEL2 && (
         <Text color={COL.yellow} size="caption">
-          {`Profondeur permise : ${depth}. Pour le niveau 2, ajoute "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "2" dans env de ~/.claude/settings.json, puis relance.`}
+          {tr(`Profondeur permise : ${depth}. Pour le niveau 2, ajoute "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "2" dans env de ~/.claude/settings.json, puis relance.`, `Allowed depth: ${depth}. For level 2, add "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "2" to env in ~/.claude/settings.json, then restart.`)}
         </Text>
       )}
     </Box>

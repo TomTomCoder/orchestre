@@ -7,6 +7,7 @@
  * Le mod impose le modèle de chaque niveau au lancement (`agent.spawn`), selon le réglage de l'interface.
  */
 import type { Chantier, ChantierStatus, LevelModel, Levels, Limit, Sample } from '../types'
+import { num, tr } from './i18n'
 
 export const LEVELS_DEFAULT: Levels = { isOn: true, n1: 'sonnet', n2: 'auto' }
 
@@ -18,12 +19,8 @@ export const nextModel = (level: 1 | 2, current: LevelModel): LevelModel => {
   return list[(list.indexOf(current) + 1) % list.length] ?? list[0]!
 }
 
-export const MODEL_LABEL: Record<LevelModel, string> = {
-  opus: 'Opus',
-  sonnet: 'Sonnet',
-  haiku: 'Haiku',
-  auto: 'Auto (Haiku, Sonnet si complexe)',
-}
+export const modelLabel = (m: LevelModel): string =>
+  m === 'auto' ? tr('Auto (Haiku, Sonnet si complexe)', 'Auto (Haiku, Sonnet if complex)') : m[0]!.toUpperCase() + m.slice(1)
 
 // ponytail: heuristique de mots-clés et de longueur ; un classement par modèle si elle se trompe trop souvent.
 const COMPLEX_RE =
@@ -46,20 +43,38 @@ export const modelFor = (levels: Levels, level: 1 | 2, prompt: string, given?: s
 }
 
 /** Consigne de la session principale (niveau 0), ajoutée au prompt système quand la hiérarchie est active. */
-export const MAIN_RULE = [
-  'Organisation en niveaux (mod orchestre) :',
-  '- Niveau 0 (toi) : tu planifies et tu délègues. Pour un travail en plusieurs chantiers, lance un sous-agent (outil Agent) par chantier, avec un brief complet ; tu vérifies et assembles leurs résultats.',
-  '- Niveau 1 : chaque sous-agent orchestre son chantier et confie les tâches unitaires à des sous-sous-agents (niveau 2).',
-  'Le mod choisit le modèle de chaque niveau : ne fixe pas toi-même le paramètre model de l’outil Agent.',
-  'Une question simple ou une petite modification se traite directement, sans délégation.',
-].join('\n')
+export const mainRule = () =>
+  tr(
+    [
+      'Organisation en niveaux (mod orchestre) :',
+      '- Niveau 0 (toi) : tu planifies et tu délègues. Pour un travail en plusieurs chantiers, lance un sous-agent (outil Agent) par chantier, avec un brief complet ; tu vérifies et assembles leurs résultats.',
+      '- Niveau 1 : chaque sous-agent orchestre son chantier et confie les tâches unitaires à des sous-sous-agents (niveau 2).',
+      'Le mod choisit le modèle de chaque niveau : ne fixe pas toi-même le paramètre model de l’outil Agent.',
+      'Une question simple ou une petite modification se traite directement, sans délégation.',
+    ].join('\n'),
+    [
+      'Levels of agents (orchestre mod):',
+      '- Level 0 (you): you plan and delegate. For work spanning several workstreams, start one sub-agent (Agent tool) per workstream with a complete brief; you check and assemble their results.',
+      '- Level 1: each sub-agent orchestrates its workstream and hands individual tasks to sub-sub-agents (level 2).',
+      'The mod chooses each level’s model: do not set the Agent tool’s model parameter yourself.',
+      'A simple question or a small change is handled directly, without delegation.',
+    ].join('\n'),
+  )
 
 /** Consigne ajoutée au brief d'un sous-agent de niveau 1, quand la profondeur permet le niveau 2. */
-export const LEVEL1_RULE = [
-  '',
-  'Rôle (mod orchestre) : sous-agent d’orchestration de niveau 1, pour ce seul chantier.',
-  'Découpe-le en tâches unitaires et confie chacune à un sous-agent d’exécution (outil Agent, niveau 2) avec un brief précis ; vérifie et assemble leurs résultats. Le mod choisit leur modèle.',
-].join('\n')
+export const level1Rule = () =>
+  tr(
+    [
+      '',
+      'Rôle (mod orchestre) : sous-agent d’orchestration de niveau 1, pour ce seul chantier.',
+      'Découpe-le en tâches unitaires et confie chacune à un sous-agent d’exécution (outil Agent, niveau 2) avec un brief précis ; vérifie et assemble leurs résultats. Le mod choisit leur modèle.',
+    ].join('\n'),
+    [
+      '',
+      'Role (orchestre mod): level 1 orchestration sub-agent, for this workstream only.',
+      'Break it down into individual tasks and hand each one to an execution sub-agent (Agent tool, level 2) with a precise brief; check and assemble their results. The mod chooses their model.',
+    ].join('\n'),
+  )
 
 // ---- chantiers ---------------------------------------------------------------------------
 
@@ -107,17 +122,17 @@ const slope = (history: readonly Sample[], pick: (s: Sample) => number, now: num
 const quotaHours = (limits: readonly Limit[], history: readonly Sample[], now: number): Autonomy => {
   const five = limits.find(l => l.kind === 'five_hour')
   const week = limits.find(l => l.kind === 'seven_day')
-  if (!five) return { hours: MAX_SHOWN_H, why: 'quota inconnu' }
+  if (!five) return { hours: MAX_SHOWN_H, why: tr('quota inconnu', 'quota unknown') }
   const windowStart = five.resetsAt ? five.resetsAt - FIVE_H : now - FIVE_H
   const fiveRate =
     slope(history, s => s.five, now, windowStart) ??
     (now - windowStart > MIN_SPAN_H * HOUR && five.pct > 0 ? five.pct / ((now - windowStart) / HOUR) : DEFAULT_FIVE_RATE)
   const toFive = (100 - five.pct) / fiveRate
   const toReset = five.resetsAt ? Math.max(0, (five.resetsAt - now) / HOUR) : Infinity
-  if (toFive <= toReset) return { hours: toFive, why: 'quota 5 h' }
-  if (!week) return { hours: MAX_SHOWN_H, why: 'quota 7 j inconnu' }
+  if (toFive <= toReset) return { hours: toFive, why: tr('quota 5 h', '5-hour quota') }
+  if (!week) return { hours: MAX_SHOWN_H, why: tr('quota 7 j inconnu', '7-day quota unknown') }
   const weekRate = slope(history, s => s.week, now, now - FIVE_H) ?? fiveRate / 10
-  return { hours: (100 - week.pct) / weekRate, why: 'quota 7 j' }
+  return { hours: (100 - week.pct) / weekRate, why: tr('quota 7 j', '7-day quota') }
 }
 
 /** Durée moyenne des chantiers terminés (heures), 1 h par défaut. */
@@ -140,11 +155,11 @@ export const autonomyHours = (args: {
   current?: Chantier
   now: number
 }): Autonomy => {
-  if (!args.isAuto) return { hours: 0, why: 'garde active : elle demandera une approbation' }
+  if (!args.isAuto) return { hours: 0, why: tr('garde active : elle demandera une approbation', 'guard on: it will ask for approval') }
   const quota = quotaHours(args.limits, args.history, args.now)
   const c = args.current
   const work = c?.status === 'en-cours' && c.start
-    ? { hours: Math.max(MIN_SPAN_H, meanChantierHours(args.chantiers) - (args.now - c.start) / HOUR), why: 'fin estimée du chantier' }
+    ? { hours: Math.max(MIN_SPAN_H, meanChantierHours(args.chantiers) - (args.now - c.start) / HOUR), why: tr('fin estimée du chantier', 'estimated end of the workstream') }
     : undefined
   const best = work && work.hours < quota.hours ? work : quota
   return { hours: Math.min(Math.max(0, best.hours), MAX_SHOWN_H), why: best.why }
@@ -152,4 +167,4 @@ export const autonomyHours = (args: {
 
 /** « ≈ 2,5 h », « ≈ 40 min », « > 24 h ». */
 export const fmtHours = (h: number) =>
-  h >= MAX_SHOWN_H ? '> 24 h' : h < 1 ? `≈ ${Math.max(1, Math.round(h * 60))} min` : `≈ ${h.toFixed(1).replace('.', ',')} h`
+  h >= MAX_SHOWN_H ? '> 24 h' : h < 1 ? `≈ ${Math.max(1, Math.round(h * 60))} min` : `≈ ${num(h)} h`

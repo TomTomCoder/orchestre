@@ -13,12 +13,12 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Cap, Ctx, Deck, Exchange, FeatureKey, Features, Limit, Pilote, ProjectView, Rec, Relay, Req, Sample, Status, TurnRow, UiState } from '../types'
 import {
   CONTINUE_DELAY_MS,
-  LAUNCH_OPTIONS,
+  launchOptions,
   PILOTE_OFF,
   PILOTE_TOOL,
   PILOTE_TOOL_FULL,
-  TOOL_DESCRIPTION,
-  TOOL_SCHEMA,
+  toolDescription,
+  toolSchema,
   applyLaunch,
   applyReport,
   ciStatus,
@@ -26,7 +26,7 @@ import {
   continueMessage,
   isAutonomous,
   onTurnEnd,
-  CADRAGE_RULE,
+  cadrageRule,
 } from './pilote-lib'
 import type { Report } from './pilote-lib'
 import {
@@ -40,13 +40,13 @@ import {
   pruneRows,
   relayFileName,
   resumeMessage,
-  CAP_TRACKS,
+  capTracks,
   turnTitle,
 } from './deck-lib'
 import {
   KEEP_DONE,
   PROJECT_FILE,
-  PROMPT_RULE,
+  promptRule,
   SAMPLE_EVERY,
   clip,
   ctxPercent,
@@ -57,7 +57,7 @@ import {
   mapStatus,
   parsePatterns,
   ruleKey,
-  REFUSAL_PRESETS,
+  refusalPresets,
   pruneDone,
   pruneHistory,
 } from './lib'
@@ -65,6 +65,7 @@ import { jaugeText } from './deck-views'
 import { band, hint, modes, pane } from './views'
 import { isAutoOn, loadOrga, markSelf, onMainTurn, orgaActions, orgaSections, startOrga, withLevel } from './orga'
 import type { Actions, Data } from './tab-types'
+import { pickLang, setLang, tr } from './i18n'
 
 // Valeurs lues par le dessin. Change l'étiquette `shape` quand la forme d'une valeur change.
 const recsAtom = atom({ plugin: 'orchestre', key: 'recs' } as const, [] as Rec[], { shape: 'orchestre-1' })
@@ -192,8 +193,8 @@ const checkAlerts = async ($: Dollar, limits: readonly Limit[]) => {
       const key = `${l.kind}:${t}:${l.resetsAt ?? ''}`
       if (l.pct < t || alerted.has(key)) continue
       alerted = new Set([...alerted, key])
-      const name = l.kind === 'five_hour' ? 'fenêtre de 5 h' : 'fenêtre hebdomadaire'
-      $.ui.toast(`Usage ${name} : ${Math.round(l.pct)} % (seuil ${t} %)`, { timeoutMs: 8000 })
+      const name = l.kind === 'five_hour' ? tr('fenêtre de 5 h', '5-hour window') : tr('fenêtre hebdomadaire', 'weekly window')
+      $.ui.toast(tr(`Usage ${name} : ${Math.round(l.pct)} % (seuil ${t} %)`, `Usage, ${name}: ${Math.round(l.pct)}% (threshold ${t}%)`), { timeoutMs: 8000 })
       void ding($, 'alert')
       await persist($, 'alerted', [...alerted].slice(-50))
     }
@@ -253,7 +254,7 @@ const loadProject = async ($: Dollar) => {
   const stat = await $.fs.stat(path).catch(() => undefined)
   if (!stat) {
     if (cur.error === undefined)
-      await update($, projectAtom, () => ({ text: '', mtime: 0, error: `${PROJECT_FILE} introuvable` }))
+      await update($, projectAtom, () => ({ text: '', mtime: 0, error: tr(`${PROJECT_FILE} introuvable`, `${PROJECT_FILE} not found`) }))
     return
   }
   if (stat.mtimeMs === cur.mtime && cur.error === undefined) return
@@ -393,7 +394,7 @@ const finishRelay = async ($: Dollar) => {
   try {
     if (!(await $.fs.exists(`${root}/${file}`))) {
       // Jamais de /clear sans fichier : la conversation reste intacte.
-      const message = `Fichier ${file} introuvable : conversation conservée.`
+      const message = tr(`Fichier ${file} introuvable : conversation conservée.`, `File ${file} not found: conversation kept.`)
       await update($, relayAtom, () => ({ status: 'error' as const, file, message }))
       $.ui.toast(message)
       return
@@ -402,9 +403,9 @@ const finishRelay = async ($: Dollar) => {
     await $.clock.sleep(FILL_DELAY_MS)
     await $.prompt.fill({ text: resumeMessage(file), mode: 'replace' })
     await update($, relayAtom, () => ({ status: 'idle' as const, file }))
-    $.ui.toast(`Relais passé : ${file}`)
+    $.ui.toast(tr(`Relais passé : ${file}`, `Handed over: ${file}`))
   } catch (err) {
-    const message = `Relais interrompu : ${String(err)}`
+    const message = tr(`Relais interrompu : ${String(err)}`, `Handover interrupted: ${String(err)}`)
     await update($, relayAtom, () => ({ status: 'error' as const, file, message }))
     $.ui.log(`orchestre : ${message}`, { to: 'debug' })
   }
@@ -424,7 +425,7 @@ const checkAutoRelay = async ($: Dollar, ctxPct: number) => {
     !autoFired
   if (!isDue) return
   autoFired = true
-  $.ui.toast(`Contexte à ${Math.round(ctxPct)} % : relais automatique.`)
+  $.ui.toast(tr(`Contexte à ${Math.round(ctxPct)} % : relais automatique.`, `Context at ${Math.round(ctxPct)}%: automatic handover.`))
   await startRelay($)
 }
 
@@ -436,13 +437,13 @@ const proposeNextSteps = async ($: Dollar) => {
   if (!Array.isArray(messages)) return
   const lastAssistant = messages.filter(m => m.role === 'assistant').at(-1)
   if (!lastAssistant) return
-  await update($, capAtom, () => ({ suggestions: [...CAP_TRACKS], isHidden: false }))
+  await update($, capAtom, () => ({ suggestions: capTracks(), isHidden: false }))
 }
 
 // ---- demandes ----------------------------------------------------------------
 
 const agentName = (agentId?: string) =>
-  agentId ? (known.get(`${session}:${agentId}`)?.name ?? agentId.slice(0, 8)) : 'session principale'
+  agentId ? (known.get(`${session}:${agentId}`)?.name ?? agentId.slice(0, 8)) : tr('session principale', 'main session')
 
 /**
  * Clôt une demande : la retire de la file et l'inscrit dans l'historique des décisions (persisté).
@@ -464,7 +465,7 @@ const decide = async ($: Dollar, id: string, patch: Partial<Req>) => {
 const enqueue = async ($: Dollar, req: Omit<Req, 'at' | 'status' | 'session'>): Promise<void> => {
   const at = await $.clock.now()
   await update($, queueAtom, q => [...q, { ...req, at, status: 'pending' as const, session }])
-  $.ui.toast(`Approbation requise : ${req.agent} → ${req.tool}`, { timeoutMs: 8000 })
+  $.ui.toast(tr(`Approbation requise : ${req.agent} → ${req.tool}`, `Approval needed: ${req.agent} → ${req.tool}`), { timeoutMs: 8000 })
   void ding($, 'ask')
   void refresh($)
 }
@@ -473,19 +474,22 @@ const enqueue = async ($: Dollar, req: Omit<Req, 'at' | 'status' | 'session'>): 
 
 const allowed = new Set<string>() // règles « approuver pour la session » : repartent à zéro au rechargement
 
-const OPT_APPROVE = 'Approuver'
-const OPT_SESSION = 'Approuver pour la session'
-const OPT_DENY = 'Refuser'
-const OPT_RISKY = 'Trop risqué'
-const RISKY_PRESET = REFUSAL_PRESETS.find(p => p.label === OPT_RISKY)
-const ASK_HEADER = 'Validation' // pastille de la question (12 caractères au plus)
-const DENIED_DEFAULT = "Refusé par l'utilisateur"
-const DENIED_CLOSED = 'Question fermée sans réponse'
+/** Choix de la question d'approbation, dans la langue en cours. */
+const approvalOptions = () => ({
+  approve: tr('Approuver', 'Approve'),
+  session: tr('Approuver pour la session', 'Approve for this session'),
+  deny: tr('Refuser', 'Refuse'),
+  risky: tr('Trop risqué', 'Too risky'),
+})
+const ASK_HEADER = 'Validation' // pastille de la question (12 caractères au plus), même mot en anglais
+const deniedDefault = () => tr("Refusé par l'utilisateur", 'Refused by the user')
+const deniedClosed = () => tr('Question fermée sans réponse', 'Question closed without an answer')
 
 /** Pose la question dans le dialogue natif de l'app : attente sans limite, hors du budget du crochet. */
 async function askApproval($: Dollar, agent: string, tool: string, summary: string): Promise<string> {
-  return $.ui.ask(`${agent} veut lancer ${tool} :\n${summary}\nAutoriser ?`, {
-    options: [OPT_APPROVE, OPT_SESSION, OPT_DENY, OPT_RISKY],
+  const o = approvalOptions()
+  return $.ui.ask(tr(`${agent} veut lancer ${tool} :\n${summary}\nAutoriser ?`, `${agent} wants to run ${tool}:\n${summary}\nAllow it?`), {
+    options: [o.approve, o.session, o.deny, o.risky],
     header: ASK_HEADER,
   })
 }
@@ -493,11 +497,14 @@ async function askApproval($: Dollar, agent: string, tool: string, summary: stri
 /** Traduit la réponse du dialogue : « passe » ou « refus avec motif » (texte libre = motif). */
 const interpret = (answer: string): { ok: boolean; reason?: string; isSession?: boolean } => {
   const text = answer.trim()
-  if (text === OPT_APPROVE) return { ok: true }
-  if (text === OPT_SESSION) return { ok: true, isSession: true }
-  if (text === OPT_DENY || text === '') return { ok: false, reason: DENIED_DEFAULT }
-  if (text === OPT_RISKY && RISKY_PRESET) return { ok: false, reason: `${DENIED_DEFAULT} : ${RISKY_PRESET.reason}` }
-  return { ok: false, reason: `${DENIED_DEFAULT} : ${text}` }
+  const o = approvalOptions()
+  const risky = refusalPresets().find(p => p.label === o.risky)
+  const sep = tr(' : ', ': ')
+  if (text === o.approve) return { ok: true }
+  if (text === o.session) return { ok: true, isSession: true }
+  if (text === o.deny || text === '') return { ok: false, reason: deniedDefault() }
+  if (text === o.risky && risky) return { ok: false, reason: `${deniedDefault()}${sep}${risky.reason}` }
+  return { ok: false, reason: `${deniedDefault()}${sep}${text}` }
 }
 
 // ---- actions des vues ----------------------------------------------------------
@@ -515,7 +522,7 @@ const actions = ($: Dollar): Actions => ({
     const rec = known.get(id)
     if (!rec || rec.session !== session) return
     const ran = await $.tool.call({ tool: 'TaskStop', task_id: id.slice(id.indexOf(':') + 1) })
-    if (ran.deny) $.ui.toast(`Arrêt refusé : ${clip(ran.deny, 80)}`)
+    if (ran.deny) $.ui.toast(`${tr('Arrêt refusé : ', 'Stop refused: ')}${clip(ran.deny, 80)}`)
     void refresh($)
   },
   purge: async () => {
@@ -582,17 +589,17 @@ const actions = ($: Dollar): Actions => ({
   improve: async () => {
     const { text } = await $.prompt.read()
     if (!text.trim()) {
-      $.ui.toast('Le champ est vide.')
+      $.ui.toast(tr('Le champ est vide.', 'The input box is empty.'))
       return
     }
     const improved = improvePrompt(text)
     if (improved === text.trim()) {
-      $.ui.toast('Déjà structuré.')
+      $.ui.toast(tr('Déjà structuré.', 'Already structured.'))
       return
     }
     await setDeck($, { lastDraft: text })
     const filled = await $.prompt.fill({ text: improved, mode: 'replace' })
-    if (!filled.isFilled) $.ui.toast("Le texte n'a pas pu être remplacé dans le champ.")
+    if (!filled.isFilled) $.ui.toast(tr("Le texte n'a pas pu être remplacé dans le champ.", 'The text could not be replaced in the input box.'))
   },
   undoDraft: async () => {
     const { lastDraft } = await read($, deckAtom)
@@ -631,27 +638,27 @@ const start = async ($: Dollar) => {
     (Array.isArray(storedTurns) ? storedTurns : []).map(
       (r): TurnRow =>
         r.status === 'running' && r.session !== session
-          ? { ...r, status: 'failed' as const, action: 'interrompu', end: at }
+          ? { ...r, status: 'failed' as const, action: tr('interrompu', 'interrupted'), end: at }
           : r,
     ),
     at,
   )
   await update($, turnsAtom, () => turns)
-  await $.command.register({ name: 'orchestre', description: 'Ouvre ou ferme le tableau de bord multi-agents' })
+  await $.command.register({ name: 'orchestre', description: tr('Ouvre ou ferme le tableau de bord multi-agents', 'Opens or closes the multi-agent dashboard') })
   await $.command.register({
     name: RELAY_COMMAND,
-    description: 'Passe le relais : fichier de passation, conversation vidée, reprise pré-remplie',
+    description: tr('Passe le relais : fichier de passation, conversation vidée, reprise pré-remplie', 'Hands over: handover file, conversation cleared, pick-up message pre-filled'),
   })
   await $.command.register({
     name: PILOTE_COMMAND,
-    description: 'Pilote automatique : cadrage par questions, puis tests locaux → CI → prod en autonomie',
+    description: tr('Pilote automatique : cadrage par questions, puis tests locaux → CI → prod en autonomie', 'Automatic pilot: scoping through questions, then local tests → CI → production on its own'),
   })
   $.clock.every(TICK_MS, () => void refresh($))
   $.clock.every(ANIMATE_MS, () => void animate($))
   void refresh($)
   // Après les minuteurs : un outil refusé (hôte qui n'en accepte pas) ne doit pas bloquer le reste du mod.
   try {
-    await $.tool.register({ name: PILOTE_TOOL, description: TOOL_DESCRIPTION, inputSchema: TOOL_SCHEMA, isDeferred: false })
+    await $.tool.register({ name: PILOTE_TOOL, description: toolDescription(), inputSchema: toolSchema(), isDeferred: false })
   } catch (err) {
     $.ui.log(`orchestre : outil du pilote non enregistré (${String(err)})`, { to: 'debug' })
   }
@@ -662,12 +669,12 @@ const toggleDashboard = async ($: Dollar) => {
   if (isOpen) {
     await $.ui.close({ id: PANE })
     await update($, uiAtom, u => ({ ...u, isOpen: false }))
-    return 'Tableau de bord fermé.'
+    return tr('Tableau de bord fermé.', 'Dashboard closed.')
   }
   await $.ui.open({ id: PANE, title: 'Orchestre' })
   await update($, uiAtom, u => ({ ...u, isOpen: true }))
   void refresh($)
-  return 'Tableau de bord ouvert.'
+  return tr('Tableau de bord ouvert.', 'Dashboard opened.')
 }
 
 // ---- pilote ----------------------------------------------------------------------
@@ -678,9 +685,9 @@ const setPilote = ($: Dollar, next: Pilote) => update($, piloteAtom, () => next)
 const togglePilote = async ($: Dollar): Promise<string> => {
   const p = await read($, piloteAtom)
   const text = p.isOn
-    ? 'Pilote désactivé.'
-    : 'Pilote activé : décrivez la tâche, Claude posera d’abord toutes ses questions de cadrage.'
-  await setPilote($, p.isOn ? { ...PILOTE_OFF } : { ...PILOTE_OFF, isOn: true, note: 'Cadrage : en attente de la tâche.' })
+    ? tr('Pilote désactivé.', 'Pilot off.')
+    : tr('Pilote activé : décrivez la tâche, Claude posera d’abord toutes ses questions de cadrage.', 'Pilot on: describe the task, and Claude will first ask all its scoping questions.')
+  await setPilote($, p.isOn ? { ...PILOTE_OFF } : { ...PILOTE_OFF, isOn: true, note: tr('Cadrage : en attente de la tâche.', 'Scoping: waiting for the task.') })
   $.ui.toast(text)
   return text
 }
@@ -697,8 +704,8 @@ const pausePilote = async ($: Dollar) => {
   const p = await read($, piloteAtom)
   if (!p.isOn || p.step === 'fini') return
   const next: Pilote = p.isPaused
-    ? { ...p, isPaused: false, attempts: 0, idleTurns: 0, note: 'Reprise.' }
-    : { ...p, isPaused: true, note: 'Mis en pause.' }
+    ? { ...p, isPaused: false, attempts: 0, idleTurns: 0, note: tr('Reprise.', 'Resumed.') }
+    : { ...p, isPaused: true, note: tr('Mis en pause.', 'Paused.') }
   await setPilote($, next)
   if (isAutonomous(next) && !isTurnRunning) void $.prompt.submit({ text: continueMessage(next) })
 }
@@ -706,9 +713,9 @@ const pausePilote = async ($: Dollar) => {
 /** Feu vert demandé par le MOD (pas par le modèle) : la prod n'est autorisée que par la personne. */
 async function askLaunch($: Dollar, plan: string): Promise<string | undefined> {
   try {
-    return await $.ui.ask(`Plan prêt :\n${clip(plan, 600)}\n\nLancer l’exécution autonome (tests locaux → CI → prod) ?`, {
-      options: [...LAUNCH_OPTIONS],
-      header: 'Pilote',
+    return await $.ui.ask(tr(`Plan prêt :\n${clip(plan, 600)}\n\nLancer l’exécution autonome (tests locaux → CI → prod) ?`, `Plan ready:\n${clip(plan, 600)}\n\nStart the autonomous run (local tests → CI → production)?`), {
+      options: launchOptions(),
+      header: tr('Pilote', 'Pilot'),
     })
   } catch (err) {
     $.ui.log(`orchestre : feu vert du pilote non obtenu (${String(err)})`, { to: 'debug' })
@@ -720,14 +727,14 @@ async function askLaunch($: Dollar, plan: string): Promise<string | undefined> {
 const servePilote = async ($: Dollar, input: Record<string, unknown>): Promise<string> => {
   hasReportedThisTurn = true
   const p = await read($, piloteAtom)
-  if (!p.isOn) return 'Pilote inactif : continue normalement.'
+  if (!p.isOn) return tr('Pilote inactif : continue normalement.', 'Pilot inactive: carry on as normal.')
   if (input.action === 'cadrage_fini') {
-    if (p.step !== 'cadrage') return 'Le cadrage est déjà terminé : continue l’exécution.'
+    if (p.step !== 'cadrage') return tr('Le cadrage est déjà terminé : continue l’exécution.', 'Scoping is already finished: carry on with the run.')
     const plan = String(input.resume ?? '')
     const answer = await askLaunch($, plan)
     const out = applyLaunch(p, answer)
     await setPilote($, out.next)
-    if (answer === LAUNCH_OPTIONS[3]) await markSelf($, { plan, status: 'planifie' })
+    if (answer === launchOptions()[3]) await markSelf($, { plan, status: 'planifie' })
     else if (out.next.step !== 'cadrage') await markSelf($, { plan, status: 'en-cours' })
     return out.text
   }
@@ -757,17 +764,17 @@ const piloteGate = async ($: Dollar, tool: string, input: Record<string, unknown
   const isPiloting = isAutonomous(p)
   // Mode autonome (bouton de la personne, jamais du modèle) : mêmes règles que le pilote, sans le refus des questions.
   if (!isPiloting && !(await isAutoOn($))) return undefined
-  if (isPiloting && tool === 'AskUserQuestion') return { deny: 'Pilote autonome : pas de question. Décide selon les réponses du cadrage.' }
+  if (isPiloting && tool === 'AskUserQuestion') return { deny: tr('Pilote autonome : pas de question. Décide selon les réponses du cadrage.', 'Autonomous pilot: no questions. Decide based on the scoping answers.') }
   const command = tool === 'Bash' ? String(input.command ?? '') : ''
   const kind = classify(command)
-  if (kind === 'destructive') return { deny: 'Mode autonome : commande destructrice refusée. Trouve une autre voie.' }
-  if (kind === 'deploy' && !isPiloting) return { deny: 'Mode autonome : déploiement seulement par le pilote (étape prod, CI verte).' }
+  if (kind === 'destructive') return { deny: tr('Mode autonome : commande destructrice refusée. Trouve une autre voie.', 'Autonomous mode: destructive command refused. Find another way.') }
+  if (kind === 'deploy' && !isPiloting) return { deny: tr('Mode autonome : déploiement seulement par le pilote (étape prod, CI verte).', 'Autonomous mode: deployment only through the pilot (production step, green CI).') }
   if (kind === 'deploy') {
     if (p.step !== 'prod' || !p.isProdAllowed) {
-      return { deny: `Pilote : déploiement refusé à l’étape « ${p.step} »${p.isProdAllowed ? '' : ' (prod non autorisée au cadrage)'}.` }
+      return { deny: tr(`Pilote : déploiement refusé à l’étape « ${p.step} »${p.isProdAllowed ? '' : ' (prod non autorisée au cadrage)'}.`, `Pilot: deployment refused at the "${p.step}" step${p.isProdAllowed ? '' : ' (production not allowed at scoping)'}.`) }
     }
     const ci = await ciStatus($)
-    if (!ci.ok) return { deny: `Pilote : déploiement refusé, ${ci.detail}.` }
+    if (!ci.ok) return { deny: tr(`Pilote : déploiement refusé, ${ci.detail}.`, `Pilot: deployment refused, ${ci.detail}.`) }
   }
   return 'skip'
 }
@@ -778,7 +785,7 @@ const continuePilote = async ($: Dollar, isAnswer: boolean): Promise<boolean> =>
   if (!p.isOn) return false
   const { next, shouldContinue } = onTurnEnd(p, isAnswer, hasReportedThisTurn)
   if (next !== p) await setPilote($, next)
-  if (next.isPaused && !p.isPaused) $.ui.toast(`Pilote en pause : ${next.note ?? ''}`)
+  if (next.isPaused && !p.isPaused) $.ui.toast(`${tr('Pilote en pause : ', 'Pilot paused: ')}${next.note ?? ''}`)
   if (shouldContinue) $.clock.after(CONTINUE_DELAY_MS, () => void $.prompt.submit({ text: continueMessage(next) }))
   return isAutonomous(p) || p.step === 'cadrage'
 }
@@ -802,14 +809,14 @@ const gate = async ($: Dollar, id: string, tool: string, agentId: string | undef
       verdict = interpret(await askApproval($, agent, tool, summary))
     } catch (err) {
       $.ui.log(`orchestre : question fermée (${String(err)})`, { to: 'debug' })
-      verdict = { ok: false, reason: DENIED_CLOSED } // dialogue fermé, ou mode -p sans personne
+      verdict = { ok: false, reason: deniedClosed() } // dialogue fermé, ou mode -p sans personne
     }
     if (verdict.isSession) allowed.add(rule)
     await decide($, id, {
       status: verdict.ok ? 'approved' : 'denied',
-      reason: verdict.isSession ? 'approuvé pour la session' : verdict.reason,
+      reason: verdict.isSession ? tr('approuvé pour la session', 'approved for this session') : verdict.reason,
     })
-    return verdict.ok ? undefined : { deny: verdict.reason ?? DENIED_DEFAULT }
+    return verdict.ok ? undefined : { deny: verdict.reason ?? deniedDefault() }
   } finally {
     asking.delete(id)
   }
@@ -819,6 +826,13 @@ export const register: Register = (on, options) => {
   patterns = parsePatterns(String(options?.sensitivePatterns ?? ''))
 
   on('session.start', async ($, e, next) => {
+    let claudeLanguage: unknown
+    try {
+      claudeLanguage = (await $.settings.read()).language
+    } catch (err) {
+      $.ui.log(`orchestre : réglages illisibles (${String(err)})`, { to: 'debug' })
+    }
+    setLang(pickLang(options?.language, claudeLanguage))
     await start($)
     await startOrga($)
 
@@ -832,7 +846,7 @@ export const register: Register = (on, options) => {
     const task = (e.args ?? '').trim()
     if (!task) return { text: await togglePilote($) }
     await launchTask($, task)
-    return { text: 'Pilote activé : la tâche part en cadrage.' }
+    return { text: tr('Pilote activé : la tâche part en cadrage.', 'Pilot on: the task goes to scoping.') }
   })
 
   // L'outil du pilote : répondu ici, sans permission à demander (il ne touche que l'état du mod).
@@ -843,7 +857,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: RELAY_COMMAND }, async $ => {
     await startRelay($)
 
-    return { text: 'Relais lancé : le fichier de passation est en cours d’écriture.' }
+    return { text: tr('Relais lancé : le fichier de passation est en cours d’écriture.', 'Handover started: the handover file is being written.') }
   })
 
   // Tours de la boucle principale (les sous-agents passent par `recs`) : e.agentId absent.
@@ -901,8 +915,8 @@ export const register: Register = (on, options) => {
     // ne changerait qu'au fil suivant). Les consignes d'autonomie arrivent par les réponses de l'outil.
     const p = await read($, piloteAtom)
     if (p.isOn && p.step === 'cadrage' && !p.isBriefed && !p.isPaused) {
-      await setPilote($, { ...p, isBriefed: true, note: 'Cadrage : questions en cours.' })
-      return next({ ...e, text: `${e.text}\n\n${CADRAGE_RULE}` })
+      await setPilote($, { ...p, isBriefed: true, note: tr('Cadrage : questions en cours.', 'Scoping: questions in progress.') })
+      return next({ ...e, text: `${e.text}\n\n${cadrageRule()}` })
     }
 
     return next(e)
@@ -948,14 +962,14 @@ export const register: Register = (on, options) => {
     return ran
   }).catch(($, e, next) =>
     // Si le crochet échoue, le dialogue natif d'une question reste intact ; tout autre appel est refusé par sécurité.
-    next.called || e.tool === 'AskUserQuestion' ? next(e) : { deny: 'Validation indisponible : appel retenu par sécurité' },
+    next.called || e.tool === 'AskUserQuestion' ? next(e) : { deny: tr('Validation indisponible : appel retenu par sécurité', 'Approval unavailable: call held back for safety') },
   )
 
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
 
     return {
-      sections: [...r.sections, { id: 'orchestre:etat-projet', text: PROMPT_RULE, scope: 'session' as const }, ...(await orgaSections($))],
+      sections: [...r.sections, { id: 'orchestre:etat-projet', text: promptRule(), scope: 'session' as const }, ...(await orgaSections($))],
     }
   })
 

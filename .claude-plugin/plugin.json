@@ -1,15 +1,21 @@
 {
   "name": "orchestre",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Multi-agent control room for Claude Code: live feed, agent levels, approvals, usage, autonomous pilot (tests → CI → production) and shared workstreams.",
   "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
     "sensitivePatterns": {
       "type": "string",
-      "title": "Motifs sensibles",
-      "description": "Expressions régulières (séparées par ;) testées sur « Outil: commande ». Un appel qui correspond attend votre approbation.",
+      "title": "Motifs sensibles / Sensitive patterns",
+      "description": "Expressions régulières séparées par ; testées sur « Outil: commande » / Regular expressions separated by ;, matched against \"Tool: command\". Un appel qui correspond attend votre approbation / A matching call waits for your approval.",
       "default": "git\\s+push;rm\\s+-[a-zA-Z]*[rf];git\\s+reset\\s+--hard;DROP\\s+(TABLE|DATABASE);db:migrate|migrate\\s+(up|down|deploy|reset)|prisma\\s+migrate|alembic\\s+upgrade|manage\\.py\\s+migrate;(npm|pnpm|yarn)\\s+(run\\s+)?deploy|vercel\\s+--prod|kubectl\\s+apply|terraform\\s+apply|fly\\s+deploy|firebase\\s+deploy|helm\\s+(install|upgrade);(^|[^0-9&>])>{1,2}\\s*(?!&|/dev/null)[\\w./~$\\\"'-];sed\\s+-i;\\btee\\s"
+    },
+    "language": {
+      "type": "string",
+      "title": "Langue / Language",
+      "description": "auto (réglage language de Claude Code, anglais sinon / Claude Code language setting, English otherwise), fr ou/or en.",
+      "default": "auto"
     }
   }
 }

@@ -14,6 +14,7 @@ import {
 } from './lib'
 import { gauge, pill } from './tabs-agents'
 import type { Data, T } from './tab-types'
+import { tr } from './i18n'
 
 const section = (t: T, title: string, key: string, children: RenderElement[]): RenderElement => {
   const { Box, Text } = t
@@ -33,7 +34,7 @@ const bars = (t: T, title: string, list: Bar[]): RenderElement =>
 export const windowGauge = (t: T, d: Data, kind: string, title: string): RenderElement => {
   const { Text } = t
   const l = d.limits.find(x => x.kind === kind)
-  if (!l) return <Text key={kind} dimColor>{`${title.padEnd(8)} pas de relevé (hors abonnement ?)`}</Text>
+  if (!l) return <Text key={kind} dimColor>{`${title.padEnd(8)} ${tr('pas de relevé (hors abonnement ?)', 'no reading (no subscription?)')}`}</Text>
   const reset = l.resetsAt
     ? kind === 'five_hour'
       ? `⟳ ${fmtDur(l.resetsAt - d.now)}`
@@ -53,19 +54,19 @@ export const usageTab = (t: T, d: Data): RenderElement => {
 
   return (
     <Box flexDirection="column" gap={1}>
-      {section(t, 'Fenêtres', 'sec-windows', [
+      {section(t, tr('Fenêtres', 'Windows'), 'sec-windows', [
         windowGauge(t, d, 'five_hour', '5 h'),
-        windowGauge(t, d, 'seven_day', 'semaine'),
+        windowGauge(t, d, 'seven_day', tr('semaine', 'week')),
       ])}
-      {bars(t, 'Par semaine (4 semaines glissantes)', weeklyBars(d.history, d.now))}
-      {bars(t, 'Par fenêtre de 5 h (12 dernières)', windowBars(d.history, d.now))}
-      {section(t, 'Par modèle (sous-agents)', 'sec-model', byModel.map(m => (
+      {bars(t, tr('Par semaine (4 semaines glissantes)', 'By week (rolling 4 weeks)'), weeklyBars(d.history, d.now))}
+      {bars(t, tr('Par fenêtre de 5 h (12 dernières)', 'By 5-hour window (last 12)'), windowBars(d.history, d.now))}
+      {section(t, tr('Par modèle (sous-agents)', 'By model (sub-agents)'), 'sec-model', byModel.map(m => (
         <Text key={`m-${m.f}`}>{`${m.f.padEnd(7)} ${fmtTokens(m.tokens)} tok · ${fmtUsd(m.usd)}`}</Text>
       )))}
-      {section(t, 'Par agent', 'sec-agent', topAgents.map(r => (
+      {section(t, tr('Par agent', 'By agent'), 'sec-agent', topAgents.map(r => (
         <Text key={`a-${r.id}`}>{`${clip(r.name, 28)} · ${fmtTokens(r.tokens)} tok · ${fmtUsd(r.usd)}`}</Text>
       )))}
-      <Text dimColor size="caption">{`Session entière : ${fmtUsd(d.cost)} (estimation)`}</Text>
+      <Text dimColor size="caption">{tr(`Session entière : ${fmtUsd(d.cost)} (estimation)`, `Whole session: ${fmtUsd(d.cost)} (estimate)`)}</Text>
     </Box>
   )
 }
@@ -79,9 +80,9 @@ export const projectTab = (t: T, d: Data): RenderElement => {
 
   return (
     <Box flexDirection="column" gap={1}>
-      <Text bold size="heading">{doc.title ?? 'État du projet'}</Text>
+      <Text bold size="heading">{doc.title ?? tr('État du projet', 'Project status')}</Text>
       <Text dimColor size="caption">
-        {`Fichier modifié le ${fmtDate(d.project.mtime)}${latest ? ` · dernière entrée : ${latest.date} par ${latest.agent}` : ''}`}
+        {tr(`Fichier modifié le ${fmtDate(d.project.mtime)}${latest ? ` · dernière entrée : ${latest.date} par ${latest.agent}` : ''}`, `File modified on ${fmtDate(d.project.mtime)}${latest ? ` · latest entry: ${latest.date} by ${latest.agent}` : ''}`)}
       </Text>
       {doc.intro.map((l, i) => (
         <Text key={`i-${i}`} dimColor>{l}</Text>

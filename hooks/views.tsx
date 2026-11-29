@@ -10,18 +10,19 @@ import { autonomyOf, chantiersTab } from './tabs-chantiers'
 import { fmtHours } from './autonomie'
 import { projectTab, usageTab, windowGauge } from './tabs-usage'
 import type { Actions, Data, T } from './tab-types'
+import { tr } from './i18n'
 
 export type { Actions } from './tab-types'
 
 type Dollar = EngineInterface
 
-const TABS: { id: UiState['tab']; label: string }[] = [
-  { id: 'chantiers', label: 'Chantiers' },
+const tabs = (): { id: UiState['tab']; label: string }[] => [
+  { id: 'chantiers', label: tr('Chantiers', 'Workstreams') },
   { id: 'agents', label: 'Agents' },
-  { id: 'tree', label: 'Délégation' },
-  { id: 'queue', label: 'Validations' },
+  { id: 'tree', label: tr('Délégation', 'Delegation') },
+  { id: 'queue', label: tr('Validations', 'Approvals') },
   { id: 'usage', label: 'Usage' },
-  { id: 'project', label: 'Projet' },
+  { id: 'project', label: tr('Projet', 'Project') },
 ]
 
 /**
@@ -108,19 +109,19 @@ export function pane($: Dollar, e: RenderInput, d: Data, act: Actions): RenderEl
       <Box flexDirection="column">
         <Text bold size="title">Orchestre</Text>
         <Box gap={2}>
-          <Text color={C.cyan}>{`● ${count('running')} en cours`}</Text>
-          <Text color={C.yellow}>{`● ${count('waiting')} en attente`}</Text>
-          <Text color={C.green}>{`● ${d.recs.filter(r => isFinished(r.status)).length} terminés`}</Text>
+          <Text color={C.cyan}>{`● ${count('running')} ${tr('en cours', 'running')}`}</Text>
+          <Text color={C.yellow}>{`● ${count('waiting')} ${tr('en attente', 'waiting')}`}</Text>
+          <Text color={C.green}>{`● ${d.recs.filter(r => isFinished(r.status)).length} ${tr('terminés', 'done')}`}</Text>
         </Box>
       </Box>
       <Box flexDirection="column">
         {windowGauge(t, d, 'five_hour', 'current')}
         {windowGauge(t, d, 'seven_day', 'weekly')}
-        <Text dimColor size="caption">Coûts estimés, hors facturation.</Text>
-        <Text size="caption">{auto.hours > 0 ? `Autonomie : ${fmtHours(auto.hours)} (${auto.why})` : 'Autonomie : 0 h (garde active)'}</Text>
+        <Text dimColor size="caption">{tr('Coûts estimés, hors facturation.', 'Estimated costs, not the bill.')}</Text>
+        <Text size="caption">{auto.hours > 0 ? `${tr('Autonomie : ', 'Autonomy: ')}${fmtHours(auto.hours)} (${auto.why})` : tr('Autonomie : 0 h (garde active)', 'Autonomy: 0 h (guard on)')}</Text>
       </Box>
       <Box gap={1} flexWrap="wrap">
-        {TABS.map(tab => (
+        {tabs().map(tab => (
           <Button
             key={`tab-${tab.id}`}
             variant={d.ui.tab === tab.id ? 'primary' : 'secondary'}

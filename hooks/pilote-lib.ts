@@ -9,6 +9,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Pilote, PiloteStep } from '../types'
+import { tr } from './i18n'
 
 type Dollar = EngineInterface
 
@@ -32,14 +33,14 @@ export const PILOTE_OFF: Pilote = {
 }
 
 /** Étapes affichées dans le bandeau, dans l'ordre. */
-export const STEPS: { id: PiloteStep; label: string }[] = [
-  { id: 'cadrage', label: 'Cadrage' },
-  { id: 'tests', label: 'Tests locaux' },
+export const steps = (): { id: PiloteStep; label: string }[] => [
+  { id: 'cadrage', label: tr('Cadrage', 'Scoping') },
+  { id: 'tests', label: tr('Tests locaux', 'Local tests') },
   { id: 'ci', label: 'CI' },
-  { id: 'prod', label: 'Prod' },
+  { id: 'prod', label: tr('Prod', 'Production') },
 ]
 
-export const stepLabel = (s: PiloteStep) => STEPS.find(x => x.id === s)?.label ?? 'Terminé'
+export const stepLabel = (s: PiloteStep) => steps().find(x => x.id === s)?.label ?? tr('Terminé', 'Done')
 
 /** Exécution autonome en cours : plus de questions, relance automatique à la fin de chaque tour. */
 export const isAutonomous = (p: Pilote) => p.isOn && !p.isPaused && p.step !== 'cadrage' && p.step !== 'fini'
@@ -72,122 +73,151 @@ export type Outcome = { next: Pilote; text: string }
  * Retourne le nouvel état et ce que le modèle lit en réponse.
  */
 export const applyReport = (p: Pilote, r: Report, ci?: { ok: boolean; detail: string }): Outcome => {
-  if (!p.isOn) return { next: p, text: 'Pilote inactif : rien à signaler.' }
-  if (p.step === 'cadrage') return { next: p, text: 'Cadrage en cours : appelle d’abord le pilote avec action « cadrage_fini ».' }
-  if (p.step === 'fini') return { next: p, text: 'Pilote terminé : plus rien à faire.' }
-  if (r.etape !== p.step) return { next: p, text: `Étape attendue : « ${stepLabel(p.step)} ». Termine-la avant de passer à la suite.` }
+  if (!p.isOn) return { next: p, text: tr('Pilote inactif : rien à signaler.', 'Pilot inactive: nothing to report.') }
+  if (p.step === 'cadrage') return { next: p, text: tr('Cadrage en cours : appelle d’abord le pilote avec action « cadrage_fini ».', 'Scoping in progress: first call the pilot with action "cadrage_fini".') }
+  if (p.step === 'fini') return { next: p, text: tr('Pilote terminé : plus rien à faire.', 'Pilot finished: nothing left to do.') }
+  if (r.etape !== p.step) return { next: p, text: tr(`Étape attendue : « ${stepLabel(p.step)} ». Termine-la avant de passer à la suite.`, `Expected step: "${stepLabel(p.step)}". Finish it before moving on.`) }
 
   const base = { ...p, idleTurns: 0 }
   if (r.statut === 'echec') {
     const attempts = p.attempts + 1
     if (attempts >= MAX_ATTEMPTS) {
-      const note = `${stepLabel(p.step)} : ${MAX_ATTEMPTS} échecs, pilote en pause.`
-      return { next: { ...base, attempts, isPaused: true, note }, text: `${note} Arrête-toi et explique la situation à l’utilisateur.` }
+      const note = tr(`${stepLabel(p.step)} : ${MAX_ATTEMPTS} échecs, pilote en pause.`, `${stepLabel(p.step)}: ${MAX_ATTEMPTS} failures, pilot paused.`)
+      return { next: { ...base, attempts, isPaused: true, note }, text: `${note} ${tr('Arrête-toi et explique la situation à l’utilisateur.', 'Stop and explain the situation to the user.')}` }
     }
     return {
-      next: { ...base, attempts, note: `${stepLabel(p.step)} : échec ${attempts}/${MAX_ATTEMPTS}` },
-      text: `Échec ${attempts}/${MAX_ATTEMPTS} pour « ${stepLabel(p.step)} » : corrige la cause, puis relance l’étape.`,
+      next: { ...base, attempts, note: tr(`${stepLabel(p.step)} : échec ${attempts}/${MAX_ATTEMPTS}`, `${stepLabel(p.step)}: failure ${attempts}/${MAX_ATTEMPTS}`) },
+      text: tr(`Échec ${attempts}/${MAX_ATTEMPTS} pour « ${stepLabel(p.step)} » : corrige la cause, puis relance l’étape.`, `Failure ${attempts}/${MAX_ATTEMPTS} on "${stepLabel(p.step)}": fix the cause, then run the step again.`),
     }
   }
   if (p.step === 'ci' && !ci?.ok) {
-    const detail = ci?.detail ?? 'vérification impossible'
+    const detail = ci?.detail ?? tr('vérification impossible', 'check impossible')
     return {
-      next: { ...base, note: `CI non validée : ${detail}` },
-      text: `Le mod ne constate pas de CI verte (${detail}). Attends la fin de la CI (gh run watch), corrige si elle échoue, puis signale à nouveau l’étape CI.`,
+      next: { ...base, note: tr(`CI non validée : ${detail}`, `CI not validated: ${detail}`) },
+      text: tr(`Le mod ne constate pas de CI verte (${detail}). Attends la fin de la CI (gh run watch), corrige si elle échoue, puis signale à nouveau l’étape CI.`, `The mod does not see green CI (${detail}). Wait for CI to finish (gh run watch), fix it if it fails, then report the CI step again.`),
     }
   }
   const step = after(p, p.step)
-  const note = step === 'fini' ? 'Terminé.' : `${stepLabel(p.step)} : OK`
+  const note = step === 'fini' ? tr('Terminé.', 'Done.') : `${stepLabel(p.step)}${tr(' : OK', ': OK')}`
   const text =
     step === 'fini'
-      ? `Pilote terminé${p.isProdAllowed ? ' : la prod est livrée' : ' (prod non autorisée au cadrage)'}. Fais un bilan court à l’utilisateur.`
-      : `« ${stepLabel(p.step)} » validée. Étape suivante : « ${stepLabel(step)} ». Continue sans poser de question.`
+      ? tr(`Pilote terminé${p.isProdAllowed ? ' : la prod est livrée' : ' (prod non autorisée au cadrage)'}. Fais un bilan court à l’utilisateur.`, `Pilot finished${p.isProdAllowed ? ': production is delivered' : ' (production not allowed at scoping)'}. Give the user a short summary.`)
+      : tr(`« ${stepLabel(p.step)} » validée. Étape suivante : « ${stepLabel(step)} ». Continue sans poser de question.`, `"${stepLabel(p.step)}" validated. Next step: "${stepLabel(step)}". Carry on without asking questions.`)
   return { next: { ...base, step, attempts: 0, note }, text }
 }
 
 /** Réponse de la personne à la question de lancement posée par le mod à la fin du cadrage. */
-export const LAUNCH_OPTIONS = [
-  'Oui, jusqu’en prod si la CI est verte (Recommandé)',
-  'Oui, mais sans la prod',
-  'Non, continuer le cadrage',
-  'Planifier pour plus tard',
-] as const
+export const launchOptions = (): string[] => [
+  tr('Oui, jusqu’en prod si la CI est verte (Recommandé)', 'Yes, all the way to production if CI is green (Recommended)'),
+  tr('Oui, mais sans la prod', 'Yes, but without production'),
+  tr('Non, continuer le cadrage', 'No, keep scoping'),
+  tr('Planifier pour plus tard', 'Plan for later'),
+]
 
 export const applyLaunch = (p: Pilote, answer: string | undefined): Outcome => {
-  if (answer === LAUNCH_OPTIONS[0] || answer === LAUNCH_OPTIONS[1]) {
+  const options = launchOptions()
+  if (answer === options[0] || answer === options[1]) {
     const next: Pilote = {
       ...p,
       step: 'tests',
-      isProdAllowed: answer === LAUNCH_OPTIONS[0],
+      isProdAllowed: answer === options[0],
       attempts: 0,
       idleTurns: 0,
       isPaused: false,
-      note: 'Exécution autonome lancée.',
+      note: tr('Exécution autonome lancée.', 'Autonomous run started.'),
     }
-    return { next, text: `Lancement validé par l’utilisateur.\n${autonomyRule(next)}` }
+    return { next, text: `${tr('Lancement validé par l’utilisateur.', 'Launch approved by the user.')}\n${autonomyRule(next)}` }
   }
-  if (answer === LAUNCH_OPTIONS[3]) {
+  if (answer === options[3]) {
     return {
       next: { ...PILOTE_OFF },
-      text: 'L’utilisateur garde ce plan pour plus tard : le mod l’a rangé dans le tableau des chantiers (plan défini). Arrête-toi ici et confirme-le en une phrase.',
+      text: tr('L’utilisateur garde ce plan pour plus tard : le mod l’a rangé dans le tableau des chantiers (plan défini). Arrête-toi ici et confirme-le en une phrase.', 'The user is keeping this plan for later: the mod has filed it in the workstream board (plan ready). Stop here and confirm it in one sentence.'),
     }
   }
-  const why = answer ? `L’utilisateur a répondu « ${answer} »` : 'La question a été fermée sans réponse'
-  return { next: p, text: `${why} : le cadrage continue. Complète tes questions, puis rappelle le pilote avec « cadrage_fini ».` }
+  const why = answer ? tr(`L’utilisateur a répondu « ${answer} »`, `The user answered "${answer}"`) : tr('La question a été fermée sans réponse', 'The question was closed without an answer')
+  return { next: p, text: `${why}${tr(' : le cadrage continue. Complète tes questions, puis rappelle le pilote avec « cadrage_fini ».', ': scoping continues. Complete your questions, then call the pilot again with "cadrage_fini".')}` }
 }
 
 /** Fin d'un tour en autonomie : relancer, ou mettre en pause (tour interrompu, trop de tours à vide). */
 export const onTurnEnd = (p: Pilote, isAnswer: boolean, hasReported: boolean): { next: Pilote; shouldContinue: boolean } => {
   if (!isAutonomous(p)) return { next: p, shouldContinue: false }
-  if (!isAnswer) return { next: { ...p, isPaused: true, note: 'Tour interrompu : pilote en pause.' }, shouldContinue: false }
+  if (!isAnswer) return { next: { ...p, isPaused: true, note: tr('Tour interrompu : pilote en pause.', 'Turn interrupted: pilot paused.') }, shouldContinue: false }
   const idleTurns = hasReported ? 0 : p.idleTurns + 1
   if (idleTurns > MAX_IDLE_TURNS) {
-    return { next: { ...p, idleTurns, isPaused: true, note: 'Aucun rapport d’étape : pilote en pause.' }, shouldContinue: false }
+    return { next: { ...p, idleTurns, isPaused: true, note: tr('Aucun rapport d’étape : pilote en pause.', 'No step report: pilot paused.') }, shouldContinue: false }
   }
   return { next: { ...p, idleTurns }, shouldContinue: true }
 }
 
 export const continueMessage = (p: Pilote) =>
-  `Pilote : poursuis en autonomie l’étape « ${stepLabel(p.step)} », puis signale-la avec l’outil ${PILOTE_TOOL_FULL}.`
+  tr(
+    `Pilote : poursuis en autonomie l’étape « ${stepLabel(p.step)} », puis signale-la avec l’outil ${PILOTE_TOOL_FULL}.`,
+    `Pilot: carry on with the "${stepLabel(p.step)}" step on your own, then report it with the ${PILOTE_TOOL_FULL} tool.`,
+  )
 
 // ---- consignes du prompt système ----------------------------------------------------------
 
 /** Consigne de cadrage, ajoutée au premier message de la personne une fois le pilote activé. */
-export const CADRAGE_RULE = [
-  'Mode PILOTE actif — phase de CADRAGE.',
-  'Avant de modifier quoi que ce soit : analyse la demande et le projet (fichiers, scripts de test, CI, commande de déploiement).',
-  'Puis pose TOUTES tes questions de décision avec AskUserQuestion (au plus 4 par appel ; plusieurs appels si besoin), chaque fois avec l’option recommandée en premier, suffixée « (Recommandé) », et une description courte fondée sur ce que tu as vu dans le projet.',
-  'Couvre au minimum : périmètre et approche, commande des tests locaux, branche ou PR à pousser, commande de déploiement en prod.',
-  `Quand tu as toutes les réponses, appelle ${PILOTE_TOOL_FULL} avec action « cadrage_fini » et un résumé du plan (étapes et commandes). Le mod demandera alors le feu vert à l’utilisateur.`,
-].join('\n')
+export const cadrageRule = () =>
+  tr(
+    [
+      'Mode PILOTE actif — phase de CADRAGE.',
+      'Avant de modifier quoi que ce soit : analyse la demande et le projet (fichiers, scripts de test, CI, commande de déploiement).',
+      'Puis pose TOUTES tes questions de décision avec AskUserQuestion (au plus 4 par appel ; plusieurs appels si besoin), chaque fois avec l’option recommandée en premier, suffixée « (Recommandé) », et une description courte fondée sur ce que tu as vu dans le projet.',
+      'Couvre au minimum : périmètre et approche, commande des tests locaux, branche ou PR à pousser, commande de déploiement en prod.',
+      `Quand tu as toutes les réponses, appelle ${PILOTE_TOOL_FULL} avec action « cadrage_fini » et un résumé du plan (étapes et commandes). Le mod demandera alors le feu vert à l’utilisateur.`,
+    ].join('\n'),
+    [
+      'PILOT mode on — SCOPING phase.',
+      'Before changing anything: analyse the request and the project (files, test scripts, CI, deployment command).',
+      'Then ask ALL your decision questions with AskUserQuestion (at most 4 per call; several calls if needed), each time with the recommended option first, suffixed "(Recommended)", and a short description based on what you saw in the project.',
+      'Cover at least: scope and approach, local test command, branch or PR to push, production deployment command.',
+      `Once you have every answer, call ${PILOTE_TOOL_FULL} with action "cadrage_fini" and a summary of the plan (steps and commands). The mod will then ask the user for the green light.`,
+    ].join('\n'),
+  )
 
 const autonomyRule = (p: Pilote) =>
-  [
-    `Mode PILOTE — exécution AUTONOME. Étape en cours : « ${stepLabel(p.step)} ». Prod ${p.isProdAllowed ? 'AUTORISÉE si la CI est verte' : 'NON autorisée'}.`,
-    'Ne pose aucune question : AskUserQuestion est refusée. Décide selon les réponses du cadrage.',
-    `Enchaîne les étapes et signale chacune avec ${PILOTE_TOOL_FULL} (action « etape », etape tests|ci|prod, statut ok|echec, resume) :`,
-    '1. tests : implémente, puis lance les tests locaux ;',
-    '2. ci : commit, push sur la branche convenue, attends la CI (gh run watch) ; le mod vérifie lui-même qu’elle est verte ;',
-    '3. prod : seulement si autorisée, lance la commande de déploiement convenue, puis vérifie le résultat.',
-    `Échec : corrige et relance (${MAX_ATTEMPTS} tentatives par étape, puis pause). Commandes destructrices (rm -rf, reset --hard, DROP, push --force) refusées.`,
-  ].join('\n')
+  tr(
+    [
+      `Mode PILOTE — exécution AUTONOME. Étape en cours : « ${stepLabel(p.step)} ». Prod ${p.isProdAllowed ? 'AUTORISÉE si la CI est verte' : 'NON autorisée'}.`,
+      'Ne pose aucune question : AskUserQuestion est refusée. Décide selon les réponses du cadrage.',
+      `Enchaîne les étapes et signale chacune avec ${PILOTE_TOOL_FULL} (action « etape », etape tests|ci|prod, statut ok|echec, resume) :`,
+      '1. tests : implémente, puis lance les tests locaux ;',
+      '2. ci : commit, push sur la branche convenue, attends la CI (gh run watch) ; le mod vérifie lui-même qu’elle est verte ;',
+      '3. prod : seulement si autorisée, lance la commande de déploiement convenue, puis vérifie le résultat.',
+      `Échec : corrige et relance (${MAX_ATTEMPTS} tentatives par étape, puis pause). Commandes destructrices (rm -rf, reset --hard, DROP, push --force) refusées.`,
+    ].join('\n'),
+    [
+      `PILOT mode — AUTONOMOUS run. Current step: "${stepLabel(p.step)}". Production ${p.isProdAllowed ? 'ALLOWED if CI is green' : 'NOT allowed'}.`,
+      'Ask no questions: AskUserQuestion is refused. Decide based on the scoping answers.',
+      `Work through the steps and report each one with ${PILOTE_TOOL_FULL} (action "etape", etape tests|ci|prod, statut ok|echec, resume):`,
+      '1. tests: implement, then run the local tests;',
+      '2. ci: commit, push to the agreed branch, wait for CI (gh run watch); the mod checks for itself that it is green;',
+      '3. prod: only if allowed, run the agreed deployment command, then check the result.',
+      `Failure: fix and retry (${MAX_ATTEMPTS} attempts per step, then pause). Destructive commands (rm -rf, reset --hard, DROP, push --force) are refused.`,
+    ].join('\n'),
+  )
 
+export const toolDescription = () =>
+  tr(
+    'Pilote automatique de la session. action « cadrage_fini » : toutes les décisions sont prises, resume = le plan ; ' +
+      'le mod demande le feu vert à l’utilisateur. action « etape » : signale la fin d’une étape (etape tests|ci|prod, statut ok|echec, resume). ' +
+      'La réponse dit quoi faire ensuite.',
+    'The session’s automatic pilot. action "cadrage_fini": every decision is made, resume = the plan; ' +
+      'the mod asks the user for the green light. action "etape": reports the end of a step (etape tests|ci|prod, statut ok|echec, resume). ' +
+      'The reply says what to do next.',
+  )
 
-export const TOOL_DESCRIPTION =
-  'Pilote automatique de la session. action « cadrage_fini » : toutes les décisions sont prises, resume = le plan ; ' +
-  'le mod demande le feu vert à l’utilisateur. action « etape » : signale la fin d’une étape (etape tests|ci|prod, statut ok|echec, resume). ' +
-  'La réponse dit quoi faire ensuite.'
-
-export const TOOL_SCHEMA = {
+export const toolSchema = () => ({
   type: 'object',
   properties: {
     action: { type: 'string', enum: ['cadrage_fini', 'etape'] },
     etape: { type: 'string', enum: ['tests', 'ci', 'prod'] },
     statut: { type: 'string', enum: ['ok', 'echec'] },
-    resume: { type: 'string', description: 'Plan (cadrage) ou bilan de l’étape, en quelques lignes.' },
+    resume: { type: 'string', description: tr('Plan (cadrage) ou bilan de l’étape, en quelques lignes.', 'Plan (scoping) or step summary, in a few lines.') },
   },
   required: ['action'],
-}
+})
 
 // ---- vérification de la CI (par le mod, avec gh) ----------------------------------------
 
@@ -200,15 +230,15 @@ export async function ciStatus($: Dollar): Promise<{ ok: boolean; detail: string
   try {
     const sha = (await $.process.run(['git', 'rev-parse', 'HEAD'])).stdout.trim()
     const branch = (await $.process.run(['git', 'branch', '--show-current'])).stdout.trim()
-    if (!sha || !branch) return { ok: false, detail: 'pas de commit ou de branche courante' }
+    if (!sha || !branch) return { ok: false, detail: tr('pas de commit ou de branche courante', 'no current commit or branch') }
     const r = await $.process.run(
       ['gh', 'run', 'list', '--branch', branch, '--limit', RUNS_LIMIT, '--json', 'status,conclusion,headSha,name'],
       { timeoutMs: CI_TIMEOUT_MS },
     )
-    if (r.exitCode !== 0) return { ok: false, detail: `gh run list a échoué : ${r.stderr.trim().slice(0, 160)}` }
+    if (r.exitCode !== 0) return { ok: false, detail: tr(`gh run list a échoué : ${r.stderr.trim().slice(0, 160)}`, `gh run list failed: ${r.stderr.trim().slice(0, 160)}`) }
     return judgeRuns(JSON.parse(r.stdout) as Run[], sha, branch)
   } catch (err) {
-    return { ok: false, detail: `vérification impossible (${String(err).slice(0, 160)})` }
+    return { ok: false, detail: tr(`vérification impossible (${String(err).slice(0, 160)})`, `check impossible (${String(err).slice(0, 160)})`) }
   }
 }
 
@@ -216,10 +246,10 @@ export async function ciStatus($: Dollar): Promise<{ ok: boolean; detail: string
 export const judgeRuns = (runs: readonly Run[], sha: string, branch: string): { ok: boolean; detail: string } => {
   const mine = runs.filter(x => x.headSha === sha)
   const short = sha.slice(0, 7)
-  if (mine.length === 0) return { ok: false, detail: `aucune CI pour ${short} sur ${branch} (commit poussé ?)` }
+  if (mine.length === 0) return { ok: false, detail: tr(`aucune CI pour ${short} sur ${branch} (commit poussé ?)`, `no CI for ${short} on ${branch} (commit pushed?)`) }
   const pending = mine.filter(x => x.status !== 'completed')
-  if (pending.length > 0) return { ok: false, detail: `CI en cours : ${pending.map(x => x.name ?? '?').join(', ')}` }
+  if (pending.length > 0) return { ok: false, detail: tr(`CI en cours : ${pending.map(x => x.name ?? '?').join(', ')}`, `CI running: ${pending.map(x => x.name ?? '?').join(', ')}`) }
   const bad = mine.filter(x => x.conclusion !== 'success' && x.conclusion !== 'skipped' && x.conclusion !== 'neutral')
-  if (bad.length > 0) return { ok: false, detail: `CI rouge : ${bad.map(x => `${x.name ?? '?'} (${x.conclusion})`).join(', ')}` }
-  return { ok: true, detail: `CI verte pour ${short} (${branch})` }
+  if (bad.length > 0) return { ok: false, detail: tr(`CI rouge : ${bad.map(x => `${x.name ?? '?'} (${x.conclusion})`).join(', ')}`, `CI red: ${bad.map(x => `${x.name ?? '?'} (${x.conclusion})`).join(', ')}`) }
+  return { ok: true, detail: tr(`CI verte pour ${short} (${branch})`, `CI green for ${short} (${branch})`) }
 }
