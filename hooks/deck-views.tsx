@@ -206,8 +206,9 @@ const svgBar = (t: T, status: TurnRow['status'], label: string, title: string, c
   const width = barPx(columns)
   const { rowId, ...bar } = extra
   const draw = () => barSvg({ status, label, title, width, ...bar })
-  // En cours : figée par ligne, libellé et largeur (un libellé ou une largeur qui change redessine).
-  const source = status === 'running' && rowId ? stableBar(`${rowId}|${label}|${width}`, draw) : draw()
+  // Figée par ligne, état, libellé, titre et largeur (l'un d'eux qui change redessine) : une ligne finie
+  // ne redessine plus son SVG à chaque rafraîchissement.
+  const source = rowId ? stableBar(`${rowId}|${status}|${label}|${title}|${width}`, draw) : draw()
   const alt = `${title}${tr(' : ', ': ')}${label}`
   // Cadre interactif dans tous les états : les animations SMIL de la matrice n'y tournent que là.
   return <Svg source={source} alt={alt} width={width} height={BAR_HEIGHT} isInteractive />

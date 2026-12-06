@@ -10,7 +10,9 @@ import type { Chantier, ChantierStatus, EngineFacts, Levels } from '../types'
 import { LEVELS_DEFAULT, level1Rule, levelOf, mainRule, modelFor, nextModel, upsertChantier } from './autonomie'
 import { SYSTEM_TITLES, isSystemTurn, turnTitle } from './deck-lib'
 import { clip } from './lib'
+import { isBlank } from './reliability'
 import { tr } from './i18n'
+import { mergeStore, readStored } from './store-merge'
 
 type Dollar = EngineInterface
 type SpawnInput = {
@@ -29,12 +31,16 @@ const factsAtom = atom({ plugin: 'orchestre', key: 'facts' } as const, {} as Eng
 const chantiersAtom = atom({ plugin: 'orchestre', key: 'chantiers' } as const, [] as Chantier[], { shape: 'orchestre-1' })
 
 const STORE_KEY = 'chantiers'
+const LEVELS_KEY = 'levels'
 const SYNC_MS = 10_000 // relecture du tableau partagé (les autres sessions y écrivent)
 const TITLE_MAX = 60
 /** Profondeur à partir de laquelle un sous-agent peut lancer ses propres sous-agents (niveau 2). */
 const DEPTH_FOR_LEVEL2 = 2
 
 let sid = 'session'
+let syncTimer: { cancel: () => void } | undefined
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 export type Orga = { auto: boolean; levels: Levels; facts: EngineFacts; chantiers: Chantier[]; self: string }
 
@@ -54,20 +60,29 @@ export async function isAutoOn($: Dollar): Promise<boolean> {
   return read($, autoAtom)
 }
 
-async function storedChantiers($: Dollar): Promise<Chantier[]> {
-  const v = (await $.store.get(STORE_KEY)) as Chantier[] | undefined
-  return Array.isArray(v) ? v : []
+function storedChantiers($: Dollar): Promise<Chantier[]> {
+  return readStored($, STORE_KEY, [] as Chantier[])
 }
 
-// ponytail: lecture puis écriture du $.store sans verrou ; deux sessions qui écrivent dans la même
-// seconde peuvent perdre une mise à jour (elle revient au tour suivant). Un verrou si cela gêne.
+/** Relit le tableau juste avant d'écrire (`mergeStore`) : une autre session ne perd pas son chantier. */
 async function writeChantier($: Dollar, id: string, patch: (c: Chantier | undefined, now: number) => Chantier | undefined) {
   const now = await $.clock.now()
-  const list = await storedChantiers($)
-  const next = patch(list.find(c => c.id === id), now)
-  const out = next ? upsertChantier(list, next, now) : list.filter(c => c.id !== id)
-  await $.store.set(STORE_KEY, out)
+  const out = await mergeStore(
+    $,
+    STORE_KEY,
+    list => {
+      const next = patch(list.find(c => c.id === id), now)
+      return next ? upsertChantier(list, next, now) : list.filter(c => c.id !== id)
+    },
+    [] as Chantier[],
+  )
   await update($, chantiersAtom, () => out)
+}
+
+/** Niveaux modifiés : relus puis réécrits, l'atome suit la valeur fusionnée. */
+async function writeLevels($: Dollar, change: (cur: Levels) => Levels) {
+  const out = await mergeStore($, LEVELS_KEY, (s: Partial<Levels>) => change({ ...LEVELS_DEFAULT, ...s }), { ...LEVELS_DEFAULT } as Levels)
+  await update($, levelsAtom, () => out)
 }
 
 /** Met à jour le chantier de cette session (titre, statut, plan), le crée au besoin. */
@@ -84,10 +99,12 @@ export async function markSelf($: Dollar, patch: Partial<Chantier>) {
   }))
 }
 
-async function syncChantiers($: Dollar) {
+/** Relit ce que les autres sessions écrivent : tableau des chantiers et niveaux (modèle imposé). */
+async function syncShared($: Dollar) {
   try {
-    const list = await storedChantiers($)
+    const [list, levels] = await Promise.all([storedChantiers($), readStored($, LEVELS_KEY, {} as Partial<Levels>)])
     await update($, chantiersAtom, () => list)
+    await update($, levelsAtom, cur => (sameJson(cur, { ...cur, ...levels }) ? cur : { ...LEVELS_DEFAULT, ...levels }))
   } catch (err) {
     $.ui.log(`orchestre : tableau des chantiers illisible (${String(err)})`, { to: 'debug' })
   }
@@ -120,18 +137,9 @@ export function orgaActions($: Dollar, launch: (task: string) => Promise<unknown
         : tr('Mode autonome coupé : la garde demande de nouveau.', 'Autonomous mode off: the guard asks again.'),
     )
   },
-  toggleLevels: async () => {
-    const next = { ...(await read($, levelsAtom)) }
-    const out: Levels = { ...next, isOn: !next.isOn }
-    await $.store.set('levels', out)
-    await update($, levelsAtom, () => out)
-  },
-  cycleLevel: async (level: 1 | 2) => {
-    const cur = await read($, levelsAtom)
-    const out: Levels = level === 1 ? { ...cur, n1: nextModel(1, cur.n1) } : { ...cur, n2: nextModel(2, cur.n2) }
-    await $.store.set('levels', out)
-    await update($, levelsAtom, () => out)
-  },
+  toggleLevels: () => writeLevels($, cur => ({ ...cur, isOn: !cur.isOn })),
+  cycleLevel: (level: 1 | 2) =>
+    writeLevels($, cur => (level === 1 ? { ...cur, n1: nextModel(1, cur.n1) } : { ...cur, n2: nextModel(2, cur.n2) })),
   addChantier: async (title: string) => {
     const text = title.trim()
     if (!text) return
@@ -145,10 +153,17 @@ export function orgaActions($: Dollar, launch: (task: string) => Promise<unknown
   launchChantier: async (id: string) => {
     const c = (await storedChantiers($)).find(x => x.id === id)
     if (!c) return
+    const task = c.status === 'planifie' && c.plan ? `${c.title}\n\n${tr('Plan déjà validé :', 'Plan already approved:')}\n${c.plan}` : c.plan ?? c.title
+    try {
+      await launch(task)
+    } catch (err) {
+      // Lancement raté : le chantier reste dans le tableau, la personne peut recommencer.
+      $.ui.log(`orchestre : chantier non lancé (${String(err)})`, { to: 'debug' })
+      $.ui.toast(tr('Lancement impossible : le chantier est conservé.', 'Launch failed: the workstream is kept.'))
+      return
+    }
     await writeChantier($, id, () => undefined)
     await markSelf($, { title: c.title, plan: c.plan, status: 'en-cours' })
-    const task = c.status === 'planifie' && c.plan ? `${c.title}\n\n${tr('Plan déjà validé :', 'Plan already approved:')}\n${c.plan}` : c.plan ?? c.title
-    await launch(task)
   },
   }
 }
@@ -159,11 +174,12 @@ export type OrgaActions = ReturnType<typeof orgaActions>
 export async function startOrga($: Dollar) {
   try {
     sid = (await $.session.id()).slice(0, 8)
-    const stored = (await $.store.get('levels')) as Partial<Levels> | undefined
-    await update($, levelsAtom, () => ({ ...LEVELS_DEFAULT, ...(stored ?? {}) }))
+    syncTimer?.cancel() // session.start rejoué : pas de minuterie doublée
+    const stored = await readStored($, LEVELS_KEY, {} as Partial<Levels>)
+    await update($, levelsAtom, cur => (isBlank(cur, LEVELS_DEFAULT) ? { ...LEVELS_DEFAULT, ...stored } : cur))
     void readFacts($).then(f => update($, factsAtom, () => f))
-    await syncChantiers($)
-    $.clock.every(SYNC_MS, () => void syncChantiers($))
+    await syncShared($)
+    syncTimer = $.clock.every(SYNC_MS, () => void syncShared($))
   } catch (err) {
     $.ui.log(`orchestre : organisation non démarrée (${String(err)})`, { to: 'debug' })
   }

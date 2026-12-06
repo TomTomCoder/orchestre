@@ -2,7 +2,8 @@
  * Tests de la langue de l'interface : choix de la langue, et interface entièrement en anglais quand le
  * réglage `language` de Claude Code est absent (aucun texte français ne doit rester à l'écran).
  */
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
+import { test } from './test-kit'
 import type { TestBody } from 'claude-code/testing'
 
 import { pickLang } from './i18n'
@@ -127,7 +128,7 @@ test('en anglais : carte « What now? », question d’approbation et question d
 
   await $.command.run({ command: 'pilote' } as never)
   const ran = await $.tool.call({ tool: PILOTE_TOOL_FULL, action: 'cadrage_fini', resume: 'Plan: add X' } as never)
-  expect(asked[1]?.question).toContain('Plan ready')
+  expect(asked[1]?.question).toContain('Plan proposed by the agent')
   expect(asked[1]?.options).toContain('Plan for later')
   expect(String(ran.result)).toContain('keeping this plan for later')
 })

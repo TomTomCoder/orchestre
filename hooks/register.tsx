@@ -8,11 +8,13 @@
  *    et la jauge de `limits`/`ctx`/`cost`, tous alimentés par le seul `refresh` (2 s).
  */
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { Atom, EngineInterface, Register } from 'claude-code'
 
-import type { Cap, Ctx, Deck, Exchange, FeatureKey, Features, Limit, Pilote, ProjectView, Rec, Relay, Req, Sample, Status, TurnRow, UiState } from '../types'
+import type { Cap, ChantierStatus, Ctx, Deck, Exchange, FeatureKey, Features, Limit, Pilote, ProjectView, Rec, Relay, Req, Sample, Status, TurnRow, UiState } from '../types'
 import {
   CONTINUE_DELAY_MS,
+  MAX_ATTEMPTS,
+  addReason,
   launchOptions,
   PILOTE_OFF,
   PILOTE_TOOL,
@@ -28,6 +30,7 @@ import {
   onTurnEnd,
   cadrageRule,
 } from './pilote-lib'
+import { deployPreflight, invalidateProof, isProofCommand, isSuccess, launchQuestion, proofCheck, redoCi, repoFacts, withProof } from './pilote-checks'
 import type { Report } from './pilote-lib'
 import {
   DEFAULT_FEATURES,
@@ -54,6 +57,7 @@ import {
   familyOf,
   isFinished,
   isSensitive,
+  MAX_DONE,
   mapStatus,
   parsePatterns,
   ruleKey,
@@ -63,9 +67,15 @@ import {
 } from './lib'
 import { jaugeText } from './deck-views'
 import { band, hint, modes, pane } from './views'
-import { isAutoOn, loadOrga, markSelf, onMainTurn, orgaActions, orgaSections, startOrga, withLevel } from './orga'
+import { isAutoOn, loadOrga, markSelf, onMainTurn, orgaActions, orgaSections, selfId, startOrga, withLevel } from './orga'
+import { readRegistre, summarize, verifyChain } from './registre'
+import { cleanCostly, noteCommand, noteDeployHead, recordApproved, recordEvaluation, recordFailedPause, releaseBody, resetCommands, takeDeployHead, writeReleased } from './pilote-registre'
+import { askRating, confirmDeploy, detectLinter, isOwnQuestion } from './qualite'
+import { registreWriteDenial } from './registre-garde'
 import type { Actions, Data } from './tab-types'
 import { pickLang, setLang, tr } from './i18n'
+import { mergeStore, readStored, removeById, upsertById } from './store-merge'
+import { alertKey, closeOrphanTurns, isBlank, isMarkedInterrupted, sameModel } from './reliability'
 
 // Valeurs lues par le dessin. Change l'étiquette `shape` quand la forme d'une valeur change.
 const recsAtom = atom({ plugin: 'orchestre', key: 'recs' } as const, [] as Rec[], { shape: 'orchestre-1' })
@@ -106,28 +116,51 @@ const piloteAtom = atom({ plugin: 'orchestre', key: 'pilote' } as const, { ...PI
 
 /** Lit tous les atomes d'un coup : c'est l'unique entrée du dessin. */
 async function load($: EngineInterface): Promise<Data> {
+  const [turns, features, cap, relay, deck, phase, recs, queue, decisions, history, limits, cost, ctx, exchange, now, ui, project, blink, pilote, orga] =
+    await Promise.all([
+      read($, turnsAtom),
+      read($, featuresAtom),
+      read($, capAtom),
+      read($, relayAtom),
+      read($, deckAtom),
+      read($, phaseAtom),
+      read($, recsAtom),
+      read($, queueAtom),
+      read($, decisionsAtom),
+      read($, historyAtom),
+      read($, limitsAtom),
+      read($, costAtom),
+      read($, ctxAtom),
+      read($, exchangeAtom),
+      read($, nowAtom),
+      read($, uiAtom),
+      read($, projectAtom),
+      read($, blinkAtom),
+      read($, piloteAtom),
+      loadOrga($),
+    ])
   return {
-    turns: await read($, turnsAtom),
-    features: (await read($, featuresAtom)) as unknown as Features,
-    cap: await read($, capAtom),
-    relay: await read($, relayAtom),
-    deck: await read($, deckAtom),
-    phase: await read($, phaseAtom),
-    recs: await read($, recsAtom),
-    queue: await read($, queueAtom),
-    decisions: await read($, decisionsAtom),
-    history: await read($, historyAtom),
-    limits: await read($, limitsAtom),
-    cost: await read($, costAtom),
-    ctx: await read($, ctxAtom),
-    exchange: await read($, exchangeAtom),
-    now: await read($, nowAtom),
-    ui: await read($, uiAtom),
-    project: await read($, projectAtom),
-    blink: await read($, blinkAtom),
+    turns,
+    features: features as unknown as Features,
+    cap,
+    relay,
+    deck,
+    phase,
+    recs,
+    queue,
+    decisions,
+    history,
+    limits,
+    cost,
+    ctx,
+    exchange,
+    now,
+    ui,
+    project,
+    blink,
     session,
-    pilote: await read($, piloteAtom),
-    orga: await loadOrga($),
+    pilote,
+    orga,
   }
 }
 
@@ -136,12 +169,15 @@ const TICK_MS = 2000
 const PROJECT_EVERY = 5 // ticks : 10 s
 const THRESHOLDS = [80, 95] as const
 const MAX_DECISIONS = 200
+const ALERTED_MAX = 50
 const ANIMATE_MS = 500 // rythme de l'animation du FIL
 const TURN_TITLE_MAX = 40
 const AUTO_RELAY_REARM_GAP = 5 // points sous le seuil avant de réarmer le relais automatique
 const FINISH_DELAY_MS = 300 // laisse le tour se refermer avant de vider la conversation
 const FILL_DELAY_MS = 500 // attente après /clear avant de pré-remplir la reprise
 const RELAY_COMMAND = 'relais'
+const TASK_MAX = 300 // `Rec.task` : début du prompt du sous-agent, pas le prompt entier
+const NOW_EVERY = 5 // ticks : au repos, l'horloge affichée ne bouge que toutes les 10 s
 
 type Dollar = EngineInterface
 type Info = Awaited<ReturnType<Dollar['agent']['list']>>[number]
@@ -166,21 +202,40 @@ let toolsThisTurn: string[] = []
 let lastPrompt = ''
 let otherText = '' // champ « Autre » de la carte CAP
 let currentTurnId = '' // tour de la boucle principale en cours
-let relayAwaiting: string | undefined // fichier de relais attendu à la fin du tour
+let relayAwaiting: string | undefined // fichier de relais attendu à la fin du tour de passation
+let relayTurnId: string | undefined // tour de passation (le premier tour lancé après la demande)
+let timers: { cancel: () => void }[] = [] // minuteries du mod : annulées si session.start est rejoué
+let isPersistWarned = false
 let autoFired = false // le relais automatique a déjà été lancé
 let hasReportedThisTurn = false // le modèle a appelé l'outil pilote pendant ce tour
 const PILOTE_COMMAND = 'pilote'
+const REGISTRE_COMMAND = 'registre'
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+let isRetryingRelease = false // une seule relance de l'entrée `released` en attente à la fois
+let confirmBeforeProd = false // option du mod : confirmation avant chaque déploiement du pilote
 
 // ponytail: sons coupés à la demande de l'utilisateur ; remettre `$.audio.play({ asset: `sounds/${name}.wav` })` pour les rétablir.
 const ding = (_$: Dollar, _name: 'ok' | 'fail' | 'ask' | 'alert' | 'done'): Promise<void> => Promise.resolve()
 
-const persist = async ($: Dollar, key: string, value: unknown) => {
+/** Écriture refusée : journal à chaque fois, et un toast une seule fois par chargement du mod. */
+const warnPersist = ($: Dollar, key: string, err: unknown) => {
+  $.ui.log(`orchestre : écriture de « ${key} » impossible (${String(err)})`, { to: 'debug' })
+  if (isPersistWarned) return
+  isPersistWarned = true
+  $.ui.toast(tr('Orchestre : enregistrement impossible, l’historique risque de se perdre.', 'Orchestre: saving failed, the history may be lost.'), { timeoutMs: 8000 })
+}
+
+/** Fusionne dans `$.store` (relecture juste avant l'écriture) sans jamais faire échouer l'appelant. */
+const mergePersist = async <T,>($: Dollar, key: string, fn: (current: T) => T, empty: T): Promise<T | undefined> => {
   try {
-    await $.store.set(key, value)
+    return await mergeStore($, key, fn, empty)
   } catch (err) {
-    $.ui.log(`orchestre : écriture de « ${key} » impossible (${String(err)})`, { to: 'debug' })
+    warnPersist($, key, err)
+    return undefined
   }
 }
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 // ---- usage -----------------------------------------------------------------
 
@@ -190,24 +245,33 @@ const checkAlerts = async ($: Dollar, limits: readonly Limit[]) => {
   for (const l of limits) {
     if (l.kind !== 'five_hour' && l.kind !== 'seven_day') continue
     for (const t of THRESHOLDS) {
-      const key = `${l.kind}:${t}:${l.resetsAt ?? ''}`
+      const key = alertKey(l.kind, t, l.resetsAt)
       if (l.pct < t || alerted.has(key)) continue
       alerted = new Set([...alerted, key])
+      if (!(await claimAlert($, key))) continue // une autre session l'a déjà signalée
       const name = l.kind === 'five_hour' ? tr('fenêtre de 5 h', '5-hour window') : tr('fenêtre hebdomadaire', 'weekly window')
       $.ui.toast(tr(`Usage ${name} : ${Math.round(l.pct)} % (seuil ${t} %)`, `Usage, ${name}: ${Math.round(l.pct)}% (threshold ${t}%)`), { timeoutMs: 8000 })
       void ding($, 'alert')
-      await persist($, 'alerted', [...alerted].slice(-50))
     }
   }
+}
+
+/** Inscrit l'alerte dans le stockage commun ; faux si une autre session l'y avait déjà mise. */
+const claimAlert = async ($: Dollar, key: string): Promise<boolean> => {
+  let isNew = true
+  const out = await mergePersist($, 'alerted', (s: string[]) => {
+    isNew = !s.includes(key)
+    return isNew ? [...s, key].slice(-ALERTED_MAX) : s
+  }, [] as string[])
+  return out === undefined || isNew // stockage en panne : mieux vaut une alerte en double qu'aucune
 }
 
 const sample = async ($: Dollar, at: number, limits: readonly Limit[]) => {
   if (at - lastSample < SAMPLE_EVERY || limits.length === 0) return
   lastSample = at
   const s: Sample = { at, five: pctOf(limits, 'five_hour'), week: pctOf(limits, 'seven_day') }
-  const next = pruneHistory([...(await read($, historyAtom)), s], at)
-  await update($, historyAtom, () => next)
-  await persist($, 'history', next)
+  const next = await mergePersist($, 'history', (h: Sample[]) => pruneHistory([...h.filter(x => x.at !== s.at), s].sort((a, b) => a.at - b.at), at), [] as Sample[])
+  await update($, historyAtom, () => next ?? pruneHistory([s], at))
 }
 
 // ---- agents ------------------------------------------------------------------
@@ -228,7 +292,7 @@ const toRec = (a: Info, at: number, pending: ReadonlySet<string>): Rec => {
     type: a.type,
     model: a.model ?? prev?.model,
     family: familyOf(a.model ?? prev?.model),
-    task: tasks.get(a.id) ?? prev?.task ?? a.description,
+    task: clip(tasks.get(a.id) ?? prev?.task ?? a.description, TASK_MAX),
     status,
     startTime: a.startTime,
     endTime: isFinished(status) ? (prev?.endTime ?? at) : undefined,
@@ -242,10 +306,12 @@ const toRec = (a: Info, at: number, pending: ReadonlySet<string>): Rec => {
 
 const saved = new Set<string>() // terminés déjà écrits dans $.store
 
-const persistRecs = ($: Dollar) => {
+const persistRecs = async ($: Dollar) => {
   const finished = [...known.values()].filter(r => isFinished(r.status))
   for (const r of finished) saved.add(r.id)
-  return persist($, 'recs', finished)
+  const at = await $.clock.now()
+  // Fusion par id avec ce que les autres sessions viennent d'écrire ; le plafond MAX_DONE vient de pruneDone.
+  return mergePersist($, 'recs', (s: Rec[]) => pruneDone(upsertById(s, finished), at), [] as Rec[])
 }
 
 const loadProject = async ($: Dollar) => {
@@ -263,6 +329,7 @@ const loadProject = async ($: Dollar) => {
 }
 
 const refresh = async ($: Dollar) => {
+  void retryRelease($).catch(err => $.ui.log(`orchestre : livraison en attente non écrite (${String(err)})`, { to: 'debug' }))
   if (isBusy) return
   isBusy = true
   try {
@@ -306,15 +373,15 @@ const refresh = async ($: Dollar) => {
       pct: l.percentUsed,
       resetsAt: l.resetsAt ? Date.parse(l.resetsAt) : undefined,
     }))
-    await update($, recsAtom, () => [...known.values()].sort((a, b) => b.startTime - a.startTime))
-    await update($, limitsAtom, () => limits)
-    await update($, costAtom, () => usage.cost?.usd ?? 0)
-    await update($, ctxAtom, () => ({
-      tokens: usage.context.tokens,
-      window: usage.context.window ?? 0,
-      percent: usage.context.percent,
-    }))
-    await update($, nowAtom, () => at)
+    // Rien n'est réécrit tant que la valeur ne change pas : au repos, le dessin n'est pas redemandé.
+    const isLively = [...known.values()].some(r => !isFinished(r.status))
+    const recsNow = [...known.values()].sort((a, b) => b.startTime - a.startTime)
+    const ctxNow: Ctx = { tokens: usage.context.tokens, window: usage.context.window ?? 0, percent: usage.context.percent }
+    if (!sameJson(await read($, recsAtom), recsNow)) await update($, recsAtom, () => recsNow)
+    if (!sameJson(await read($, limitsAtom), limits)) await update($, limitsAtom, () => limits)
+    if ((await read($, costAtom)) !== (usage.cost?.usd ?? 0)) await update($, costAtom, () => usage.cost?.usd ?? 0)
+    if (!sameJson(await read($, ctxAtom), ctxNow)) await update($, ctxAtom, () => ctxNow)
+    if (isLively || tick % NOW_EVERY === 0) await update($, nowAtom, () => at)
     await checkAutoRelay($, usage.context.percent ?? 0)
     if (alive.some(r => r.status === 'pending')) await update($, blinkAtom, b => !b)
     const isUnsaved = [...known.values()].some(r => isFinished(r.status) && !saved.has(r.id))
@@ -337,26 +404,39 @@ const readFeatures = async ($: Dollar): Promise<Features> => (await read($, feat
 const setDeck = ($: Dollar, patch: Partial<Deck>) => update($, deckAtom, d => ({ ...d, ...patch }))
 const setCap = ($: Dollar, patch: Partial<Cap>) => update($, capAtom, c => ({ ...c, ...patch }))
 
-/** Remplace les lignes de tours (copie, jamais de mutation) et les enregistre. */
-const saveTurns = async ($: Dollar, turns: TurnRow[]) => {
-  await update($, turnsAtom, () => turns)
-  await persist($, 'turns', turns)
+/**
+ * Modifie les lignes de tours dans le stockage commun (relues juste avant, fusionnées par id), puis met
+ * l'atome à jour : l'`action` posée par `tool.call` (atome seul) est gardée, jamais écrasée par le stockage.
+ */
+const mergeTurns = async ($: Dollar, fn: (rows: TurnRow[]) => TurnRow[]): Promise<TurnRow[]> => {
+  const out = (await mergePersist($, 'turns', fn, [] as TurnRow[])) ?? fn(await read($, turnsAtom))
+  await update($, turnsAtom, cur =>
+    out.map(r => {
+      const action = r.action ?? cur.find(c => c.id === r.id)?.action
+      return action === undefined ? r : { ...r, action }
+    }),
+  )
+  return out
 }
 
-/** Enregistre de nouvelles fonctions activées (atome + stockage). */
-const saveFeatures = async ($: Dollar, next: Features) => {
+/** Change les fonctions activées : la valeur est relue dans le stockage, puis l'atome suit. */
+const changeFeatures = async ($: Dollar, fn: (cur: Features) => Features): Promise<Features> => {
+  const out = await mergePersist($, 'features', (s: Partial<Features>) => fn({ ...DEFAULT_FEATURES, ...s }), { ...DEFAULT_FEATURES } as Features)
+  const next = out ?? fn({ ...DEFAULT_FEATURES, ...(await readFeatures($)) })
   await update($, featuresAtom, () => next)
-  await persist($, 'features', next)
+  return next
 }
 
 /** Fait passer un tour à `status` s'il tourne encore : fin, son (une seule fois), persistance. */
 const finishTurn = async ($: Dollar, id: string, status: 'done' | 'failed') => {
   const at = await $.clock.now()
-  const turns = await read($, turnsAtom)
-  const target = turns.find(r => r.id === id)
-  if (!target || target.status !== 'running') return
-  void ding($, status === 'done' ? 'done' : 'fail')
-  await saveTurns($, turns.map(r => (r.id === id ? { ...r, status, end: at } : r)))
+  let isRunning = false
+  await mergeTurns($, rows => {
+    // Un tour marqué « interrompu » à tort (rechargement) est rouvert et clos avec son vrai résultat.
+    isRunning = rows.some(r => r.id === id && (r.status === 'running' || isMarkedInterrupted(r)))
+    return isRunning ? rows.map(r => (r.id === id ? { ...r, status, end: at, action: r.status === 'running' ? r.action : undefined } : r)) : rows
+  })
+  if (isRunning) void ding($, status === 'done' ? 'done' : 'fail')
 }
 
 /** Animation du FIL : n'écrit que si une ligne tourne ou vient de finir (sinon, aucun redessin). */
@@ -382,6 +462,7 @@ const startRelay = async ($: Dollar) => {
   if (relay.status === 'writing') return
   const file = relayFileName(await $.clock.now())
   relayAwaiting = file
+  relayTurnId = undefined
   await update($, relayAtom, () => ({ status: 'writing' as const, file }))
   void $.prompt.submit({ text: handoffPrompt(file) })
 }
@@ -390,6 +471,7 @@ const startRelay = async ($: Dollar) => {
 const finishRelay = async ($: Dollar) => {
   const file = relayAwaiting
   relayAwaiting = undefined
+  relayTurnId = undefined
   if (!file) return
   try {
     if (!(await $.fs.exists(`${root}/${file}`))) {
@@ -455,9 +537,8 @@ const decide = async ($: Dollar, id: string, patch: Partial<Req>) => {
   if (!req) return
   const done: Req = { ...req, ...patch, decidedAt: at }
   await update($, queueAtom, q => q.filter(r => r.id !== id))
-  const all = [done, ...(await read($, decisionsAtom))].slice(0, MAX_DECISIONS)
-  await update($, decisionsAtom, () => all)
-  await persist($, 'decisions', all)
+  const all = await mergePersist($, 'decisions', (s: Req[]) => [done, ...s.filter(r => r.id !== id)].slice(0, MAX_DECISIONS), [] as Req[])
+  await update($, decisionsAtom, cur => all ?? [done, ...cur].slice(0, MAX_DECISIONS))
   void refresh($)
 }
 
@@ -527,7 +608,8 @@ const actions = ($: Dollar): Actions => ({
   },
   purge: async () => {
     known = new Map([...known].filter(([, r]) => !isFinished(r.status)))
-    await persistRecs($)
+    saved.clear()
+    await mergePersist($, 'recs', (s: Rec[]) => s.filter(r => !isFinished(r.status)), [] as Rec[])
     await update($, recsAtom, list => list.filter(r => !isFinished(r.status)))
   },
 
@@ -547,16 +629,12 @@ const actions = ($: Dollar): Actions => ({
    * remplace) ; les appels sensibles restent toujours retenus par le crochet tool.call.
    */
   toggleFeature: async (key: FeatureKey) => {
-    const features = await readFeatures($)
-    const next = { ...features, [key]: !features[key] }
-    await saveFeatures($, next)
+    const next = await changeFeatures($, cur => ({ ...cur, [key]: !cur[key] }))
     if (key === 'cap' && !next.cap) await setCap($, { isHidden: true })
   },
   stepRelayPct: async delta => {
-    const features = await readFeatures($)
     // `delta` est le pas voulu (les boutons passent ±RELAY_STEP) ; le résultat reste dans la plage.
-    const relayPct = Math.min(RELAY_MAX, Math.max(RELAY_MIN, features.relayPct + delta))
-    await saveFeatures($, { ...features, relayPct })
+    await changeFeatures($, cur => ({ ...cur, relayPct: Math.min(RELAY_MAX, Math.max(RELAY_MIN, cur.relayPct + delta)) }))
   },
   // Une seule lecture et une seule écriture pour toute la liste : des appels parallèles perdraient des ids.
   dismissRows: async ids => {
@@ -564,8 +642,7 @@ const actions = ($: Dollar): Actions => ({
     await setDeck($, { dismissed: [...new Set([...dismissed, ...ids])] })
     const gone = new Set(ids.filter(id => id.startsWith('turn:')))
     if (gone.size === 0) return
-    const turns = await read($, turnsAtom)
-    await saveTurns($, turns.filter(r => !gone.has(r.id)))
+    await mergeTurns($, rows => removeById(rows, gone))
   },
   capPick: async text => {
     await setCap($, { isHidden: true })
@@ -608,42 +685,40 @@ const actions = ($: Dollar): Actions => ({
     await setDeck($, { lastDraft: undefined })
   },
   relay: () => startRelay($),
-  ...orgaActions($, task => launchTask($, task)),
+  ...withRating($, orgaActions($, task => launchTask($, task))),
 })
 
 // ---- démarrage ---------------------------------------------------------------------
 
 const start = async ($: Dollar) => {
+  // session.start rejoué (rechargement) : les minuteries précédentes sont arrêtées avant d'en créer d'autres.
+  for (const t of timers) t.cancel()
+  timers = []
   const at = await $.clock.now()
   session = (await $.session.id()).slice(0, 8)
   root = await $.session.root()
-  const stored = (await $.store.get('recs')) as Rec[] | undefined
-  known = new Map(pruneDone(Array.isArray(stored) ? stored : [], at).map(r => [r.id, r]))
+  const stored = await readStored($, 'recs', [] as Rec[])
+  known = new Map(pruneDone(stored, at).map(r => [r.id, r]))
   saved.clear()
   for (const id of known.keys()) saved.add(id)
-  const dec = (await $.store.get('decisions')) as Req[] | undefined
-  await update($, decisionsAtom, () => (Array.isArray(dec) ? dec : []))
-  const hist = (await $.store.get('history')) as Sample[] | undefined
-  const history = pruneHistory(Array.isArray(hist) ? hist : [], at)
-  await update($, historyAtom, () => history)
+  const storedDecisions = await readStored($, 'decisions', [] as Req[])
+  await update($, decisionsAtom, cur => (isBlank(cur) ? storedDecisions : cur)) // un atome survivant n'est écrasé que s'il est vide
+  const history = pruneHistory(await readStored($, 'history', [] as Sample[]), at)
+  await update($, historyAtom, cur => (isBlank(cur) ? history : cur))
   lastSample = history.at(-1)?.at ?? 0
-  const old = (await $.store.get('alerted')) as string[] | undefined
-  alerted = new Set(Array.isArray(old) ? old : [])
-  await update($, recsAtom, () => [...known.values()].sort((a, b) => b.startTime - a.startTime))
+  alerted = new Set(await readStored($, 'alerted', [] as string[]))
+  const startRecs = [...known.values()].sort((a, b) => b.startTime - a.startTime)
+  await update($, recsAtom, cur => (isBlank(cur) ? startRecs : cur))
   // Bandeau : fonctions activées (fusionnées avec les valeurs par défaut) et tours enregistrés.
-  const storedFeatures = (await $.store.get('features')) as Partial<Features> | undefined
-  await update($, featuresAtom, () => ({ ...DEFAULT_FEATURES, ...(storedFeatures ?? {}) }))
-  const storedTurns = (await $.store.get('turns')) as TurnRow[] | undefined
-  const turns = pruneRows(
-    (Array.isArray(storedTurns) ? storedTurns : []).map(
-      (r): TurnRow =>
-        r.status === 'running' && r.session !== session
-          ? { ...r, status: 'failed' as const, action: tr('interrompu', 'interrupted'), end: at }
-          : r,
-    ),
-    at,
-  )
-  await update($, turnsAtom, () => turns)
+  const storedFeatures = await readStored($, 'features', {} as Partial<Features>)
+  const startFeatures = { ...DEFAULT_FEATURES, ...storedFeatures } as Features
+  await update($, featuresAtom, cur => (isBlank(cur, DEFAULT_FEATURES) ? startFeatures : cur))
+  // Tours « en cours » orphelins : ceux d'une autre session seulement s'ils sont anciens, et ceux de cette
+  // session qui ne sont pas le tour courant. Écrits aussi dans le stockage, sinon ils y restent « running ».
+  await mergeTurns($, rows => pruneRows(closeOrphanTurns(rows, session, currentTurnId, at), at))
+  if (relayAwaiting === undefined && (await read($, relayAtom)).status === 'writing') {
+    await update($, relayAtom, r => ({ ...r, status: 'idle' as const })) // passation abandonnée par un rechargement
+  }
   await $.command.register({ name: 'orchestre', description: tr('Ouvre ou ferme le tableau de bord multi-agents', 'Opens or closes the multi-agent dashboard') })
   await $.command.register({
     name: RELAY_COMMAND,
@@ -653,8 +728,11 @@ const start = async ($: Dollar) => {
     name: PILOTE_COMMAND,
     description: tr('Pilote automatique : cadrage par questions, puis tests locaux → CI → prod en autonomie', 'Automatic pilot: scoping through questions, then local tests → CI → production on its own'),
   })
-  $.clock.every(TICK_MS, () => void refresh($))
-  $.clock.every(ANIMATE_MS, () => void animate($))
+  await $.command.register({
+    name: REGISTRE_COMMAND,
+    description: tr('Vérifie le registre des mises en prod (.orchestre/releases.jsonl) : chaîne, dernière livraison, notes', 'Checks the release register (.orchestre/releases.jsonl): chain, last release, ratings'),
+  })
+  timers = [$.clock.every(TICK_MS, () => void refresh($)), $.clock.every(ANIMATE_MS, () => void animate($))]
   void refresh($)
   // Après les minuteurs : un outil refusé (hôte qui n'en accepte pas) ne doit pas bloquer le reste du mod.
   try {
@@ -704,54 +782,162 @@ const pausePilote = async ($: Dollar) => {
   const p = await read($, piloteAtom)
   if (!p.isOn || p.step === 'fini') return
   const next: Pilote = p.isPaused
-    ? { ...p, isPaused: false, attempts: 0, idleTurns: 0, note: tr('Reprise.', 'Resumed.') }
+    ? { ...p, isPaused: false, attempts: 0, idleTurns: 0, reasons: undefined, note: tr('Reprise.', 'Resumed.') }
     : { ...p, isPaused: true, note: tr('Mis en pause.', 'Paused.') }
   await setPilote($, next)
   if (isAutonomous(next) && !isTurnRunning) void $.prompt.submit({ text: continueMessage(next) })
 }
 
+let isLaunchAsking = false // un seul dialogue de feu vert à la fois
+
 /** Feu vert demandé par le MOD (pas par le modèle) : la prod n'est autorisée que par la personne. */
-async function askLaunch($: Dollar, plan: string): Promise<string | undefined> {
+async function askLaunch($: Dollar, plan: string, costly: readonly string[]): Promise<string | undefined> {
+  const question = launchQuestion(plan, await repoFacts($), costly)
   try {
-    return await $.ui.ask(tr(`Plan prêt :\n${clip(plan, 600)}\n\nLancer l’exécution autonome (tests locaux → CI → prod) ?`, `Plan ready:\n${clip(plan, 600)}\n\nStart the autonomous run (local tests → CI → production)?`), {
-      options: launchOptions(),
-      header: tr('Pilote', 'Pilot'),
-    })
+    return await $.ui.ask(question, { options: launchOptions(), header: tr('Pilote', 'Pilot') })
   } catch (err) {
     $.ui.log(`orchestre : feu vert du pilote non obtenu (${String(err)})`, { to: 'debug' })
     return undefined
   }
 }
 
-/** L'outil `pilote` : fin du cadrage (feu vert) ou rapport d'étape (CI vérifiée par le mod). */
-const servePilote = async ($: Dollar, input: Record<string, unknown>): Promise<string> => {
-  hasReportedThisTurn = true
-  const p = await read($, piloteAtom)
-  if (!p.isOn) return tr('Pilote inactif : continue normalement.', 'Pilot inactive: carry on as normal.')
-  if (input.action === 'cadrage_fini') {
-    if (p.step !== 'cadrage') return tr('Le cadrage est déjà terminé : continue l’exécution.', 'Scoping is already finished: carry on with the run.')
-    const plan = String(input.resume ?? '')
-    const answer = await askLaunch($, plan)
-    const out = applyLaunch(p, answer)
-    await setPilote($, out.next)
+/** Transition atomique de l'atome `pilote` : `change` voit la valeur COURANTE (un `read` répété dans le même crochet resservirait l'ancienne) ; `undefined` = on laisse l'état tel quel. */
+const transition = async <T extends { next: Pilote }>($: Dollar, change: (cur: Pilote) => T | undefined): Promise<{ from?: Pilote; out?: T }> => {
+  const box: { from?: Pilote; out?: T } = {}
+  await update($, piloteAtom, cur => {
+    box.from = cur
+    box.out = change(cur)
+    return box.out?.next ?? cur
+  })
+  return box
+}
+
+/** Fin du cadrage : question de lancement, puis état COURANT revérifié (la personne a pu couper ou mettre en pause entre-temps). */
+const serveLaunch = async ($: Dollar, plan: string, costly: readonly string[]): Promise<string> => {
+  if (isLaunchAsking) return tr('Un dialogue de feu vert est déjà ouvert : attends la réponse de l’utilisateur.', 'A green-light dialog is already open: wait for the user’s answer.')
+  isLaunchAsking = true
+  try {
+    const answer = await askLaunch($, plan, costly)
+    const { from, out } = await transition($, cur => (cur.isOn && !cur.isPaused && cur.step === 'cadrage' ? applyLaunch(cur, answer) : undefined))
+    if (!out) return tr('Pilote coupé, en pause ou sorti du cadrage pendant la question : feu vert abandonné, rien n’est lancé.', 'Pilot switched off, paused or out of scoping during the question: green light dropped, nothing started.')
+    if (out.next !== from) hasReportedThisTurn = true
+    if (out.next.step === 'tests') await registerApproval($, plan, costly, out.next.isProdAllowed)
     if (answer === launchOptions()[3]) await markSelf($, { plan, status: 'planifie' })
     else if (out.next.step !== 'cadrage') await markSelf($, { plan, status: 'en-cours' })
     return out.text
+  } finally {
+    isLaunchAsking = false
+  }
+}
+
+/** Vérification faite par le mod pour un rapport `ok` : CI lue avec gh, tests et prod d'après les preuves retenues. */
+const checkReport = async ($: Dollar, p: Pilote, report: Report) => {
+  if (report.statut !== 'ok' || report.etape !== p.step) return undefined
+  if (report.etape === 'ci') return ciStatus($)
+  if (report.etape === 'tests') return proofCheck(p, 'tests', await detectLinter($, root).catch(() => undefined)) // lint exigé si le projet a un linter
+  return report.etape === 'prod' ? proofCheck(p, 'prod') : undefined
+}
+
+// ---- registre de mise en prod ---------------------------------------------------------
+
+/** Feu vert accepté : entrée `approved`, dont le hash est gardé dans l'état du pilote (lien de l'entrée `released`). */
+const registerApproval = async ($: Dollar, plan: string, costly: readonly string[], isProdAllowed: boolean) => {
+  resetCommands()
+  const hash = await recordApproved($, root, session, plan, costly, isProdAllowed, await repoFacts($))
+  if (hash) await update($, piloteAtom, cur => ({ ...cur, approvedHash: hash }))
+}
+
+/** Prod acceptée : entrée `released` (preuves du pilote juste avant le rapport), puis la note humaine est demandée. */
+const registerRelease = async ($: Dollar, from: Pilote) => {
+  const ts = new Date(await $.clock.now()).toISOString()
+  const body = releaseBody(ts, session, from, (await repoFacts($))?.head ?? '')
+  const hash = await writeReleased($, root, body)
+  // Écriture ratée : l'entrée (figée maintenant) attend dans l'état du pilote, la note aussi.
+  await update($, piloteAtom, cur => (hash ? { ...cur, releasedHash: hash, pendingRelease: undefined } : { ...cur, pendingRelease: body }))
+  if (hash) $.clock.after(FINISH_DELAY_MS, () => void rateWork($))
+}
+
+/** Au tick suivant (ou au prochain rapport) : réessaie l'entrée `released` en attente, puis demande la note. */
+const retryRelease = async ($: Dollar) => {
+  const pending = (await read($, piloteAtom)).pendingRelease
+  if (!pending || isRetryingRelease) return
+  isRetryingRelease = true
+  try {
+    const hash = await writeReleased($, root, pending, { isQuiet: true })
+    if (!hash) return
+    await update($, piloteAtom, cur => ({ ...cur, releasedHash: hash, pendingRelease: undefined }))
+    $.ui.toast(tr('Registre de mise en prod : livraison enregistrée.', 'Release register: release recorded.'), { timeoutMs: 4000 })
+    $.clock.after(FINISH_DELAY_MS, () => void rateWork($))
+  } finally {
+    isRetryingRelease = false
+  }
+}
+
+/** Note humaine, une seule fois par chantier : liée à la livraison, ou à défaut au feu vert. Fermer le dialogue = ignorer. */
+const rateWork = async ($: Dollar) => {
+  // Pas de note tant que la livraison n'est pas écrite dans le registre (elle serait sans cible).
+  const { from } = await transition($, cur => (cur.isRated || cur.pendingRelease ? undefined : { next: { ...cur, isRated: true } }))
+  if (!from || from.isRated) return
+  const ref = from.releasedHash ? { hash: from.releasedHash, kind: 'released' as const } : from.approvedHash ? { hash: from.approvedHash, kind: 'approved' as const } : undefined
+  if (!ref) return
+  const what = ref.kind === 'released' ? tr('La mise en prod est enregistrée.', 'The production release is recorded.') : tr('Chantier terminé.', 'Workstream finished.')
+  const rating = await askRating($, what)
+  if (rating) await recordEvaluation($, root, session, rating, ref)
+}
+
+/** Le bouton « Terminé » du tableau des chantiers demande aussi la note (chantier de cette session seulement). */
+const withRating = <A extends { setChantier: (id: string, status: ChantierStatus) => Promise<unknown> }>($: Dollar, orga: A): A => ({
+  ...orga,
+  setChantier: async (id: string, status: ChantierStatus) => {
+    await orga.setChantier(id, status)
+    if (status === 'fini' && id === selfId()) $.clock.after(FINISH_DELAY_MS, () => void rateWork($))
+  },
+})
+
+/** `/registre` : vérifie la chaîne et résume. */
+const showRegistre = async ($: Dollar): Promise<string> => {
+  try {
+    return summarize(await verifyChain(await readRegistre($, root)))
+  } catch (err) {
+    return tr(`Registre illisible : ${String(err).slice(0, 160)}`, `Register unreadable: ${String(err).slice(0, 160)}`)
+  }
+}
+
+/** L'outil `pilote` : fin du cadrage (feu vert) ou rapport d'étape (vérifié par le mod). Réservé à la session principale. */
+const servePilote = async ($: Dollar, input: Record<string, unknown>): Promise<string> => {
+  if (typeof input.agentId === 'string') return tr('L’outil pilote est réservé à la session principale : un sous-agent ne peut pas le piloter. Rien n’est changé.', 'The pilot tool is reserved for the main session: a subagent cannot drive it. Nothing was changed.')
+  const p = await read($, piloteAtom)
+  if (!p.isOn) return tr('Pilote inactif : continue normalement.', 'Pilot inactive: carry on as normal.')
+  if (p.isPaused) return tr('Pilote en pause : rien n’est changé. Arrête-toi et explique la situation à l’utilisateur.', 'Pilot paused: nothing was changed. Stop and explain the situation to the user.')
+  if (input.action === 'cadrage_fini') {
+    if (p.step !== 'cadrage') return tr('Le cadrage est déjà terminé : continue l’exécution.', 'Scoping is already finished: carry on with the run.')
+    return serveLaunch($, String(input.resume ?? ''), cleanCostly(input.decisions_couteuses))
   }
   const report: Report = {
     etape: input.etape as Report['etape'],
     statut: input.statut === 'echec' ? 'echec' : 'ok',
     resume: typeof input.resume === 'string' ? input.resume : undefined,
   }
-  const ci = report.etape === 'ci' && report.statut === 'ok' ? await ciStatus($) : undefined
-  const out = applyReport(p, report, ci)
-  await setPilote($, out.next)
-  if (out.next.step === 'fini' && p.step !== 'fini') {
+  const check = await checkReport($, p, report)
+  const { from, out } = await transition($, cur => (cur.isOn && !cur.isPaused && cur.step === p.step ? applyReport(cur, report, check) : undefined))
+  if (!out || !from) return tr('L’état du pilote a changé pendant la vérification : rien n’est changé, signale l’étape à nouveau.', 'The pilot state changed during the check: nothing was changed, report the step again.')
+  if (out.next !== from) hasReportedThisTurn = true
+  if (out.next.step === 'fini' && from.step !== 'fini') {
     ding($, 'done')
     await markSelf($, { status: 'fini', end: await $.clock.now() })
+    if (from.step === 'prod') await registerRelease($, from)
   }
-  if (out.next.isPaused && !p.isPaused) ding($, 'alert')
+  if (out.next.isPaused && !from.isPaused) {
+    ding($, 'alert')
+    if (out.next.attempts >= MAX_ATTEMPTS) await recordFailedPause($, root, session, out.next, await repoFacts($))
+  }
   return out.text
+}
+
+/** Commande Bash terminée : retient une commande de test ou de déploiement réussie pour l'étape en cours. */
+const recordProof = async ($: Dollar, command: string, ok: boolean, output?: unknown) => {
+  noteCommand(command, ok ? 'ok' : 'echec')
+  if (ok && isProofCommand(command, root)) await update($, piloteAtom, cur => withProof(cur, command, ok, { output, root, head: takeDeployHead() }))
 }
 
 /**
@@ -763,8 +949,12 @@ const piloteGate = async ($: Dollar, tool: string, input: Record<string, unknown
   const p = await read($, piloteAtom)
   const isPiloting = isAutonomous(p)
   // Mode autonome (bouton de la personne, jamais du modèle) : mêmes règles que le pilote, sans le refus des questions.
-  if (!isPiloting && !(await isAutoOn($))) return undefined
-  if (isPiloting && tool === 'AskUserQuestion') return { deny: tr('Pilote autonome : pas de question. Décide selon les réponses du cadrage.', 'Autonomous pilot: no questions. Decide based on the scoping answers.') }
+  const isAuto = await isAutoOn($)
+  // Le registre n'est pas modifiable par le modèle tant que le pilote est actif ou que le mode autonome tourne (lecture permise).
+  const guarded = p.isOn || isAuto ? registreWriteDenial(tool, input) : undefined
+  if (guarded) return { deny: guarded }
+  if (!isPiloting && !isAuto) return undefined
+  if (isPiloting && tool === 'AskUserQuestion' && !isOwnQuestion(input)) return { deny: tr('Pilote autonome : pas de question. Décide selon les réponses du cadrage.', 'Autonomous pilot: no questions. Decide based on the scoping answers.') }
   const command = tool === 'Bash' ? String(input.command ?? '') : ''
   const kind = classify(command)
   if (kind === 'destructive') return { deny: tr('Mode autonome : commande destructrice refusée. Trouve une autre voie.', 'Autonomous mode: destructive command refused. Find another way.') }
@@ -773,10 +963,25 @@ const piloteGate = async ($: Dollar, tool: string, input: Record<string, unknown
     if (p.step !== 'prod' || !p.isProdAllowed) {
       return { deny: tr(`Pilote : déploiement refusé à l’étape « ${p.step} »${p.isProdAllowed ? '' : ' (prod non autorisée au cadrage)'}.`, `Pilot: deployment refused at the "${p.step}" step${p.isProdAllowed ? '' : ' (production not allowed at scoping)'}.`) }
     }
+    const pre = await deployPreflight($, p, command)
+    if (pre) {
+      if (pre.redoCi) await update($, piloteAtom, cur => (cur.step === 'prod' ? redoCi(cur) : cur))
+      return { deny: pre.deny }
+    }
     const ci = await ciStatus($)
     if (!ci.ok) return { deny: tr(`Pilote : déploiement refusé, ${ci.detail}.`, `Pilot: deployment refused, ${ci.detail}.`) }
+    noteDeployHead(p.ci?.sha ?? '') // la garde a vérifié HEAD = commit de la CI verte
+    // Option confirmBeforeProd : la personne voit la commande exacte, même en autonomie.
+    if (confirmBeforeProd) return (await confirmDeploy($, root, command, ci.evidence?.sha ?? p.ci?.sha ?? '', ci.evidence ?? p.ci)) ?? 'skip'
   }
   return 'skip'
+}
+
+/** Relance différée : l'état est relu, la personne a pu couper, pauser ou reprendre la main pendant le délai. */
+const resumeAfterDelay = async ($: Dollar) => {
+  const cur = await read($, piloteAtom)
+  if (!isAutonomous(cur) || isTurnRunning) return
+  await $.prompt.submit({ text: continueMessage(cur) })
 }
 
 /** Fin d'un tour : en autonomie, relance Claude sur l'étape en cours, ou met le pilote en pause. */
@@ -786,7 +991,7 @@ const continuePilote = async ($: Dollar, isAnswer: boolean): Promise<boolean> =>
   const { next, shouldContinue } = onTurnEnd(p, isAnswer, hasReportedThisTurn)
   if (next !== p) await setPilote($, next)
   if (next.isPaused && !p.isPaused) $.ui.toast(`${tr('Pilote en pause : ', 'Pilot paused: ')}${next.note ?? ''}`)
-  if (shouldContinue) $.clock.after(CONTINUE_DELAY_MS, () => void $.prompt.submit({ text: continueMessage(next) }))
+  if (shouldContinue) $.clock.after(CONTINUE_DELAY_MS, () => void resumeAfterDelay($))
   return isAutonomous(p) || p.step === 'cadrage'
 }
 
@@ -822,8 +1027,26 @@ const gate = async ($: Dollar, id: string, tool: string, agentId: string | undef
   }
 }
 
+/** Option `projectStateRule` (activée par défaut) : seule la valeur `false` la coupe. */
+const isProjectRuleOn = (value: unknown) => value !== false && String(value ?? '').toLowerCase() !== 'false'
+
+/**
+ * Le prompt est-il celui de la session principale ? `prompt.compose` ne dit pas pour quel agent il compose :
+ * on écarte les rendus de coéquipier et les modèles qui diffèrent de celui de la session (sous-agents d'un autre niveau).
+ */
+async function isMainPrompt($: Dollar, e: { model: string; traits: readonly string[] }): Promise<boolean> {
+  if (e.traits.includes('teammate')) return false
+  try {
+    const sessionModel = await $.session.model()
+    return sessionModel.trim() === '' || sameModel(e.model, sessionModel) // modèle de la session inconnu : la règle reste donnée
+  } catch {
+    return true // modèle de la session inconnu : la règle reste donnée
+  }
+}
+
 export const register: Register = (on, options) => {
   patterns = parsePatterns(String(options?.sensitivePatterns ?? ''))
+  confirmBeforeProd = options?.confirmBeforeProd === true || String(options?.confirmBeforeProd ?? '').toLowerCase() === 'true'
 
   on('session.start', async ($, e, next) => {
     let claudeLanguage: unknown
@@ -837,7 +1060,7 @@ export const register: Register = (on, options) => {
     await startOrga($)
 
     return next(e)
-  })
+  }).catch(($, e, next) => next(e))
 
   on('command.run', { command: 'orchestre' }, async $ => ({ text: await toggleDashboard($) }))
 
@@ -847,18 +1070,22 @@ export const register: Register = (on, options) => {
     if (!task) return { text: await togglePilote($) }
     await launchTask($, task)
     return { text: tr('Pilote activé : la tâche part en cadrage.', 'Pilot on: the task goes to scoping.') }
-  })
+  }).catch(() => ({ text: tr('Pilote indisponible.', 'Pilot unavailable.') }))
 
   // L'outil du pilote : répondu ici, sans permission à demander (il ne touche que l'état du mod).
   on('tool.call', { tool: PILOTE_TOOL_FULL }, async ($, e) => ({
     result: await servePilote($, e as unknown as Record<string, unknown>),
+  })).catch(() => ({
+    result: tr('Pilote indisponible : continue normalement.', 'Pilot unavailable: carry on as normal.'),
   }))
+
+  on('command.run', { command: REGISTRE_COMMAND }, async $ => ({ text: await showRegistre($) })).catch(() => ({ text: tr('Registre indisponible.', 'Register unavailable.') }))
 
   on('command.run', { command: RELAY_COMMAND }, async $ => {
     await startRelay($)
 
     return { text: tr('Relais lancé : le fichier de passation est en cours d’écriture.', 'Handover started: the handover file is being written.') }
-  })
+  }).catch(() => ({ text: tr('Relais indisponible.', 'Handover unavailable.') }))
 
   // Tours de la boucle principale (les sous-agents passent par `recs`) : e.agentId absent.
   on('turn.start', async ($, e, next) => {
@@ -877,8 +1104,8 @@ export const register: Register = (on, options) => {
         start: at,
         session,
       }
-      const turns = await read($, turnsAtom)
-      await saveTurns($, pruneRows([...turns.filter(r => r.id !== row.id), row], at))
+      if (relayAwaiting && relayTurnId === undefined) relayTurnId = e.turnId // le premier tour après la demande écrit la passation
+      await mergeTurns($, rows => pruneRows(upsertById(rows, [row]), at))
       await onMainTurn($, e.text || lastPrompt)
     } catch (err) {
       $.ui.log(`orchestre : début de tour non enregistré (${String(err)})`, { to: 'debug' })
@@ -895,7 +1122,7 @@ export const register: Register = (on, options) => {
       await update($, exchangeAtom, x => ({ cachePct: cacheReadPct(e.usage) ?? x.cachePct, at: endedAt }))
       await finishTurn($, `turn:${e.turnId}`, e.reason === 'answer' ? 'done' : 'failed')
       const isPiloting = await continuePilote($, e.reason === 'answer')
-      if (relayAwaiting) {
+      if (relayAwaiting && e.turnId === relayTurnId) {
         // Le tour d'écriture du relais vient de finir : la suite se joue hors de ce hook.
         $.clock.after(FINISH_DELAY_MS, () => void finishRelay($))
       } else if (!isPiloting) {
@@ -920,22 +1147,22 @@ export const register: Register = (on, options) => {
     }
 
     return next(e)
-  })
+  }).catch(($, e, next) => next(e)) // le crochet échoue : le message part tel quel
 
   on('agent.spawn', async ($, e, next) => {
     const ran = await next(await withLevel($, e))
-    if (ran.agentId) tasks.set(ran.agentId, e.prompt)
+    if (ran.agentId) tasks.set(ran.agentId, clip(e.prompt, TASK_MAX))
     void refresh($)
 
     return ran
-  })
+  }).catch(($, e, next) => next(e)) // sans niveaux ni suivi, le sous-agent part quand même
 
   on('agent.report', async ($, e, next) => {
     const ran = await next(e)
     void refresh($)
 
     return ran
-  })
+  }).catch(($, e, next) => next(e))
 
   on('tool.call', async ($, e, next) => {
     // Bandeau : note l'outil de la boucle principale (sans jamais empêcher la suite).
@@ -952,11 +1179,20 @@ export const register: Register = (on, options) => {
     const input = e as unknown as Record<string, unknown>
     // Pilote en autonomie : refus ou passage sans question ; sinon la garde habituelle.
     const pilot = await piloteGate($, e.tool, input)
-    if (pilot && pilot !== 'skip') return pilot
+    if (pilot && pilot !== 'skip') {
+      if (e.tool === 'Bash') {
+        noteCommand(String(input.command ?? ''), 'refusee')
+        await update($, piloteAtom, cur => (isAutonomous(cur) ? { ...cur, reasons: addReason(cur.reasons, pilot.deny) } : cur))
+      }
+      return pilot
+    }
     // AskUserQuestion n'est pas interceptée (hors pilote) : le dialogue natif s'affiche directement.
     const out = pilot === 'skip' ? undefined : await gate($, e.tool_use_id, e.tool, e.agentId, input)
     if (out) return out
     const ran = await next(e)
+    // Un fichier modifié pendant l'étape tests invalide les preuves de test et de lint déjà retenues.
+    if (EDIT_TOOLS.has(e.tool) && isSuccess(ran)) await update($, piloteAtom, invalidateProof).catch(err => $.ui.log(`orchestre : preuve non invalidée (${String(err)})`, { to: 'debug' }))
+    if (e.tool === 'Bash') await recordProof($, String(input.command ?? ''), isSuccess(ran), ran.text ?? ran.result).catch(err => $.ui.log(`orchestre : preuve du pilote non enregistrée (${String(err)})`, { to: 'debug' }))
     void refresh($)
 
     return ran
@@ -967,11 +1203,11 @@ export const register: Register = (on, options) => {
 
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
+    // La règle de docs/etat-projet.md ne vaut que pour la session principale, jamais pour les sous-agents.
+    const rule = isProjectRuleOn(options?.projectStateRule) && (await isMainPrompt($, e)) ? [{ id: 'orchestre:etat-projet', text: promptRule(), scope: 'session' as const }] : []
 
-    return {
-      sections: [...r.sections, { id: 'orchestre:etat-projet', text: promptRule(), scope: 'session' as const }, ...(await orgaSections($))],
-    }
-  })
+    return { ...r, sections: [...r.sections, ...rule, ...(await orgaSections($))] }
+  }).catch(($, e, next) => next(e))
 
   // Un seul bandeau : le dessin décide quoi montrer (validations, jauge, fil, CAP, roue...).
   on('ui.render', { component: 'AbovePrompt' }, async ($, e) => band($, e, await load($), actions($)))

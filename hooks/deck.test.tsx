@@ -9,7 +9,8 @@
  * Les clés (`cap-1`, `stylo`, `relais`, `chip-jauge`, `chip-gear`, `set-autoRelay`...) font partie du contrat
  * avec deck-views.tsx et views.tsx.
  */
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
+import { test } from './test-kit'
 import type { TestBody } from 'claude-code/testing'
 
 import type { TurnRow } from '../types'
@@ -345,6 +346,7 @@ test('Améliorer le prompt réécrit le brouillon ; Annuler le remet tel quel', 
 const relayThenFinish = async ($: Dollar, clock: ReturnType<typeof engine>['clock']) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'relais' })
+  await $.turn.start({ text: 'Écris le fichier de passation', turnId: 'tr' }) // le tour de passation, lié au relais
   await $.turn.complete({ answer: 'Relais écrit', durationMs: 500, isAborted: false, turnId: 'tr', reason: 'answer' })
   await clock.advance(300)
   await clock.advance(500)
@@ -416,7 +418,7 @@ test('FIL : une ligne contient un Svg sur desktop, du texte seulement sur termin
   engine(on, newWorld(), { turns: [ROW] })
   await start($)
   const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await desktop.press({ key: 'done-nest' }) // la ligne d'une autre session est « interrompue » donc repliée
+  // la ligne d'une autre session, récente, reste « en cours » (elle n'est interrompue qu'après 6 h)
   expect(await desktop.find({ type: 'Svg' })).toBeDefined()
   await desktop.unmount()
   const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })

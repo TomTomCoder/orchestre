@@ -1,6 +1,6 @@
 {
   "name": "orchestre",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Multi-agent control room for Claude Code: live feed, agent levels, approvals, usage, autonomous pilot (tests → CI → production) and shared workstreams.",
   "license": "MIT",
   "types": "./types/index.d.ts",
@@ -16,6 +16,18 @@
       "title": "Langue / Language",
       "description": "auto (réglage language de Claude Code, anglais sinon / Claude Code language setting, English otherwise), fr ou/or en.",
       "default": "auto"
+    },
+    "projectStateRule": {
+      "type": "boolean",
+      "title": "Règle docs/etat-projet.md / docs/etat-projet.md rule",
+      "description": "Demande à la session principale de mettre à jour docs/etat-projet.md en fin de tâche (jamais aux sous-agents) / Asks the main session to update docs/etat-projet.md at the end of its task (never the subagents).",
+      "default": true
+    },
+    "confirmBeforeProd": {
+      "type": "boolean",
+      "title": "Confirmer avant la prod / Confirm before production",
+      "description": "Avant chaque commande de déploiement du pilote, affiche la commande exacte, le HEAD, la CI et le diff, et demande confirmation (même en mode autonome) / Before each pilot deployment command, shows the exact command, HEAD, CI and diff and asks for confirmation (even in autonomous mode).",
+      "default": false
     }
   }
 }

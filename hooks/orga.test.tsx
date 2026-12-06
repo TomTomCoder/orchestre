@@ -2,7 +2,8 @@
  * Tests de l'organisation : niveaux d'agents (modèle imposé), mode autonome (garde coupée par la personne),
  * tableau des chantiers et estimation d'autonomie.
  */
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
+import { test } from './test-kit'
 import type { TestBody } from 'claude-code/testing'
 
 import type { Chantier, Limit, Sample } from '../types'

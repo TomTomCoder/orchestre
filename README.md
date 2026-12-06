@@ -17,6 +17,7 @@ The display, counters, approvals and guardrails are computed by the mod's code, 
 - [Installation](#installation)
 - [Tutorial: up and running in 10 minutes](#tutorial-up-and-running-in-10-minutes)
 - [Reference](#reference)
+- [Observability with OpenTelemetry](#observability-with-opentelemetry)
 - [What costs tokens](#what-costs-tokens)
 - [Security and limitations](#security-and-limitations)
 - [Development](#development)
@@ -175,6 +176,16 @@ Type `/pilote` followed by the task, for example:
    - “Plan for later”, which files the plan in the **Workstreams** tab.
 3. **Autonomous run.** Claude implements, runs the tests, pushes, waits for CI, then deploys if you allowed it. It asks no more questions and reports each step. The mod restarts it automatically at the end of each turn.
 
+**Expected pain.** During scoping Claude weighs each decision (probability of having to change it × cost of changing it). It asks you only about the ones that are costly to undo (data schema, public API, migrations, file formats, infrastructure, security) and settles the rest itself. Those decisions appear in their own section of the green-light question.
+
+**Linter.** If the project has a linter (a `lint` script in `package.json`, an eslint, biome, ruff or golangci config, or `Cargo.toml` for clippy), “tests ok” is accepted only after a successful lint command as well as a test command. Each command must run alone or after `cd … &&` (the `cd` must stay inside the project). Only harmless variables may precede a command (`CI`, `NODE_ENV`, `FORCE_COLOR`, `TZ`, `LANG`, `RUST_BACKTRACE`…; never `PATH`, `NODE_OPTIONS`, `LD_*`, `DYLD_*`), and options that run nothing (`--passWithNoTests`, `--version`, `--help`, `--collect-only`, `--no-run`, `--listTests`, `--exit-zero`…) do not count. clippy is required only if `cargo clippy --version` works. Monorepo forms (`pnpm -r lint`, `turbo run lint`, `nx lint`…) are recognised. Any file edit during the tests step cancels the test and lint evidence already collected.
+
+**Release register.** At the green light, and again when “production ok” is accepted, the mod appends a line to `.orchestre/releases.jsonl` in the project (append-only, each line chained to the previous one by SHA-256). The `released` entry holds the full CI evidence, the deployment command actually run, the target environment (`production`, `staging`… deduced from the command, otherwise `unknown`) and the artefact digest if the command printed a `sha256:…`. A `failed_pause` entry records why the pilot stopped after 3 failures. `/registre` checks the chain, then shows the number of entries, the last release and the breakdown of ratings, or the first corrupted line. If the file cannot be written, a toast says so and the pilot carries on. Only `.orchestre/releases.jsonl` is ignored when the mod checks that the working tree is clean. The last successful deployment command is the one recorded (a `--dry-run`, `--help`, `--version` or a migration is never recorded as the release). Secrets are masked before writing (`--token=…`, `--password …`, `VAR=value`, `Bearer …`, `Authorization: …`, `user:password@` in URLs). If the chain is already broken, nothing is appended and a toast names the faulty line. If a `released` write fails, the entry is kept and retried every few seconds, and the rating is only asked once it is written.
+
+While the pilot is on or autonomous mode is running, the model cannot write to `.orchestre/` (Write, Edit, NotebookEdit) nor modify `.orchestre/releases*` from Bash (redirections, `tee`, `sed -i`, `rm`, `mv`, `cp`, `truncate`, `node -e`, `python -c`); reading stays allowed. The chain catches accidental alteration; it is not a signature.
+
+**Your rating.** After a release (and when you press “Done” on the session’s workstream), the mod asks for a rating: Compliant, Needs rework, Rejected or Don’t know (close the dialog to skip). It is stored as an `evaluation` entry. There is no AI judge.
+
 A **Pilot** row at the top of the band shows the current step. The pilot pauses after 3 failures on one step, after an interrupted turn (Esc) or after 3 turns without a report. **▶ Resume** restarts the current step, and ✕ turns the pilot off.
 
 ### 5. Work without interruptions in autonomous mode
@@ -228,6 +239,7 @@ Write your request, then click **✎ Improve the prompt**: the text is rewritten
 | `/orchestre` | Opens or closes the side panel. |
 | `/pilote` | Turns the pilot on or off for the session. |
 | `/pilote <task>` | Turns the pilot on and sends the task for scoping. |
+| `/registre` | Checks the release register (`.orchestre/releases.jsonl`): chain, last release, ratings. |
 | `/relais` | Hands over to a new conversation. |
 
 ### Footer chips
@@ -257,6 +269,31 @@ Write your request, then click **✎ Improve the prompt**: the text is rewritten
 
 Emptying the option turns the guard off for every session.
 
+**Project state rule** (`projectStateRule`, on by default): asks the main session, never the sub-agents, to update `docs/etat-projet.md` at the end of its task. Switch it off to stop the reminder.
+
+**Confirm before production** (`confirmBeforeProd`, off by default): just before the pilot runs a deployment command, asks you to confirm. The question shows the exact command, HEAD, the green CI and `git diff --stat` since the last recorded release (or the last 20 commits). A refusal blocks the command. It also applies in autonomous mode.
+
+## Observability with OpenTelemetry
+
+Claude Code exports its own metrics through OpenTelemetry. To switch it on, add the variables to the `env` block of `~/.claude/settings.json`:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "OTEL_METRICS_EXPORTER": "otlp",
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:4317"
+  }
+}
+```
+
+- **Protocol:** set `OTEL_EXPORTER_OTLP_PROTOCOL` to match your collector (`grpc`, `http/json` or `http/protobuf`). A gRPC endpoint such as port 4317 needs `grpc`.
+- **Where to set it:** Claude Code ignores these variables in a repository's `.claude/settings.json`. Use your user settings or your shell.
+- **Useful metrics:** `claude_code.cost.usage` (USD) and `claude_code.token.usage` (tokens) both carry a `model` attribute. `claude_code.session.count` counts sessions started; it has no `model` attribute.
+- **A collector is required** (Grafana, Datadog, Honeycomb…). Without one, Orchestre keeps showing its local estimate.
+
+Source: [Claude Code monitoring](https://code.claude.com/docs/en/monitoring-usage).
+
 ## What costs tokens
 
 - **The handover:** Claude writes the handover file.
@@ -271,6 +308,7 @@ Emptying the option turns the guard off for every session.
 - **Usage and costs:** these are estimates, not the bill. The 5-hour and 7-day windows are only provided on a subscription. The history only covers periods when the mod was running.
 - **Autonomy estimate:** it is rough. With no history, the mod assumes 20 quota points per hour and 1 hour per workstream.
 - **Workstream board:** it is shared across sessions without a lock. Two writes in the same second can lose an update, which comes back on the next turn.
+- **Release register:** it detects an edited or removed line in the middle of the file, not a rewrite of the whole chain with recomputed hashes, nor the removal of the last lines. It is not a signature: the project’s git history is the anchor. The file is read in full at each write (4 MiB limit). **Concurrent sessions:** `$.fs` offers no exclusive creation, so there is no lock. Two sessions of the same project writing at the very same moment can lose a line: the mod rereads after writing and retries up to 3 times, which reduces the risk without removing it. The Bash guard looks at text, so a command that merely mentions the register next to a `>` is refused too.
 - **Animated bars:** they exist on the desktop, VS Code and mobile. The terminal shows text bars.
 - **Sounds:** they are switched off.
 
@@ -287,11 +325,15 @@ claude plugin test orchestre
 | `hooks/register.tsx` | The engine: events, guard, pilot, handover, state. |
 | `hooks/orga.ts`, `hooks/autonomie.ts` | Autonomous mode, agent levels, workstreams, autonomy estimate. |
 | `hooks/pilote-lib.ts` | Pilot steps, command classification, CI check. |
+| `hooks/registre.ts`, `hooks/pilote-registre.ts` | Release register: hash chain, verification, entries written by the pilot. |
+| `hooks/qualite.ts` | Linter detection, human rating, confirmation before production. |
 | `hooks/deck-views.tsx`, `hooks/deck-svg.ts` | Band, feed and animated SVG bars. |
 | `hooks/views.tsx`, `hooks/tabs-*.tsx` | The `/orchestre` side panel and its tabs. |
-| `hooks/*.test.tsx` | Tests (90), run by `claude plugin test`. |
+| `hooks/*.test.tsx` | Tests (186), run by `claude plugin test`. |
 
 Contributions are welcome: open an issue or a pull request.
+
+Design notes: [Per-agent identity](docs/agent-identity.md) (not implemented).
 
 ## Licence
 

@@ -64,6 +64,36 @@ export type Relay = { status: 'idle' | 'writing' | 'error'; file?: string; messa
 /** Étapes du pilote : cadrage (questions), puis exécution autonome, l'une après l'autre. */
 export type PiloteStep = 'cadrage' | 'tests' | 'ci' | 'prod' | 'fini'
 
+/** Un run de CI relevé par le mod (gh) pour un commit. */
+export type CiRun = { id: string; workflow: string; url: string; conclusion: string }
+
+/** Dernier verdict de CI verte constaté par le mod : lu par la mise en prod. */
+export type CiEvidence = {
+  /** Commit entier vérifié. */
+  sha: string
+  /** `owner/repo`. */
+  repo: string
+  branch: string
+  runs: CiRun[]
+  /** Horodatage du verdict (ms, horloge du mod). */
+  at: number
+}
+
+/** Preuves relevées par le mod pendant l'étape en cours (remises à zéro à chaque changement d'étape). */
+export type PiloteProof = {
+  /** Une commande de test reconnue a réussi pendant l'étape tests. */
+  tests?: boolean
+  /** Une commande de déploiement autorisée a réussi pendant l'étape prod. */
+  deploy?: boolean
+  /** Une commande de lint reconnue a réussi pendant l'étape tests. */
+  lint?: boolean
+  /** Commande de déploiement réellement exécutée (bornée) et digest d'artefact lu dans sa sortie. */
+  deployCommand?: string
+  deployDigest?: string
+  /** HEAD au moment de la commande de déploiement. */
+  deployHead?: string
+}
+
 /** Pilote automatique, propre à la session (non conservé d'une session à l'autre). */
 export type Pilote = {
   isOn: boolean
@@ -78,8 +108,21 @@ export type Pilote = {
   idleTurns: number
   /** Dernier message du pilote (vérification CI, raison d'une pause...). */
   note?: string
+  /** Preuves de l'étape en cours (tests réussis, déploiement réussi). */
+  proof?: PiloteProof
+  /** Dernier verdict de CI verte (effacé quand le commit change ou au lancement). */
+  ci?: CiEvidence
   /** La consigne de cadrage a déjà accompagné un message de la personne. */
   isBriefed?: boolean
+  /** Motifs des derniers refus et échecs de l'étape (bornés, remis à zéro avec les tentatives). */
+  reasons?: string[]
+  /** Hash de l'entrée `approved` du registre, puis de l'entrée `released` une fois la prod livrée. */
+  approvedHash?: string
+  releasedHash?: string
+  /** La note humaine de ce chantier a déjà été demandée. */
+  isRated?: boolean
+  /** Entrée `released` figée mais pas encore écrite dans le registre (écriture ratée) : réessayée au tick suivant. */
+  pendingRelease?: Record<string, unknown>
 }
 
 /** État d'affichage du bandeau. */

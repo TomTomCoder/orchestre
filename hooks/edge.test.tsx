@@ -4,7 +4,8 @@
  * Mêmes décors que deck.test.tsx (horloge et stockage simulés, bande montée par `$.ui.mount`).
  * Les tours « en cours » portent la session `abcdef12` (celle du moteur simulé), sinon ils deviennent « failed ».
  */
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
+import { test } from './test-kit'
 import type { TestBody } from 'claude-code/testing'
 
 import type { TurnRow } from '../types'

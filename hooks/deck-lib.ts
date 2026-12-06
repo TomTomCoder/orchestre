@@ -200,9 +200,14 @@ export const pillColor = (r: TurnRow, _phase: number, now: number): string =>
         ? COL.greenLight
         : COL.green
 
-/** Lignes à garder : en cours, ou finies depuis moins de 7 jours ; au plus MAX_ROWS. */
+/** Un tour « en cours » plus vieux que cela n'a plus de session derrière lui (orphelin). */
+export const STALE_RUNNING_MS = 6 * 3_600_000
+
+/** Lignes à garder : en cours (et pas orphelines), ou finies depuis moins de 7 jours ; au plus MAX_ROWS. */
 export const pruneRows = (rows: readonly TurnRow[], now: number): TurnRow[] =>
-  rows.filter(r => r.status === 'running' || now - (r.end ?? now) < KEEP_MS).slice(-MAX_ROWS)
+  rows
+    .filter(r => (r.status === 'running' ? now - r.start < STALE_RUNNING_MS : now - (r.end ?? now) < KEEP_MS))
+    .slice(-MAX_ROWS)
 
 // ---- CAP : pistes de relance (fixes, choisies par l'utilisateur) -------------------
 

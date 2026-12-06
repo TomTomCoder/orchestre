@@ -66,8 +66,9 @@ export const mapStatus = (engine: string, hasPending: boolean): Status => {
   if (engine === 'completed') return 'done'
   if (engine === 'failed') return 'failed'
   if (engine === 'killed') return 'killed'
-  if (hasPending || engine === 'waiting' || engine === 'idle' || engine === 'pending')
-    return 'waiting'
+  if (hasPending || engine === 'waiting' || engine === 'pending') return 'waiting'
+  // `idle` : l'agent a fini son tour et attend un message ; il ne travaille plus (ni animation, ni « en attente »).
+  if (engine === 'idle') return 'done'
   return 'running'
 }
 
@@ -201,10 +202,21 @@ export const windowBars = (h: readonly Sample[], now: number, count = 12): Bar[]
 export const pruneHistory = (h: readonly Sample[], now: number) =>
   h.filter(s => s.at > now - 4 * WEEK)
 
+export const MAX_DONE = 100
+
+/** Terminés gardés : moins de 7 jours, au plus MAX_DONE (les plus récents) ; les agents en cours restent tous. */
 export const pruneDone = <T extends { status: Status; endTime?: number }>(
   recs: readonly T[],
   now: number,
-) => recs.filter(r => !isFinished(r.status) || now - (r.endTime ?? now) < KEEP_DONE)
+) => {
+  const kept = recs.filter(r => !isFinished(r.status) || now - (r.endTime ?? now) < KEEP_DONE)
+  const newestDone = kept
+    .filter(r => isFinished(r.status))
+    .sort((a, b) => (b.endTime ?? 0) - (a.endTime ?? 0))
+    .slice(0, MAX_DONE)
+  const doneKept = new Set<T>(newestDone)
+  return kept.filter(r => !isFinished(r.status) || doneKept.has(r))
+}
 
 // ---- état du projet --------------------------------------------------------
 
