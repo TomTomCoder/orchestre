@@ -42,6 +42,23 @@ export const modelFor = (levels: Levels, level: 1 | 2, prompt: string, given?: s
   return given ?? (isComplex(prompt) ? 'sonnet' : 'haiku')
 }
 
+/** Outil de l'app qui lance une sous-session. */
+export const START_SESSION_TOOL = 'mcp__ccd_session__start_session'
+// ponytail: ids figés ; à mettre à jour à la prochaine génération de modèles.
+const SESSION_MODEL = { sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' } as const
+
+/**
+ * Modèle d'une sous-session : jamais Opus (réservé à la session qui orchestre). Un Sonnet ou un Haiku
+ * demandé est gardé ; sinon Sonnet pour une tâche complexe, Haiku pour le reste. `undefined` : rien à
+ * changer (niveaux coupés, ou lancement sans brief, comme une simple proposition).
+ */
+export const sessionModel = (levels: Levels, input: { model?: unknown; prompt?: unknown; title?: unknown }): string | undefined => {
+  if (!levels.isOn || typeof input.prompt !== 'string') return undefined
+  const given = typeof input.model === 'string' ? input.model : ''
+  if (/sonnet|haiku/i.test(given)) return given
+  return isComplex(`${String(input.title ?? '')}\n${input.prompt}`) ? SESSION_MODEL.sonnet : SESSION_MODEL.haiku
+}
+
 /** Consigne de la session principale (niveau 0), ajoutée au prompt système quand la hiérarchie est active. */
 export const mainRule = () =>
   tr(
@@ -50,6 +67,7 @@ export const mainRule = () =>
       '- Niveau 0 (toi) : tu planifies et tu délègues. Pour un travail en plusieurs chantiers, lance un sous-agent (outil Agent) par chantier, avec un brief complet ; tu vérifies et assembles leurs résultats.',
       '- Niveau 1 : chaque sous-agent orchestre son chantier et confie les tâches unitaires à des sous-sous-agents (niveau 2).',
       'Le mod choisit le modèle de chaque niveau : ne fixe pas toi-même le paramètre model de l’outil Agent.',
+      'Sous-sessions (start_session) : jamais Opus, qui est réservé à la session qui orchestre ; Sonnet pour une tâche complexe, Haiku pour le reste. Le mod corrige le modèle au lancement.',
       'Une question simple ou une petite modification se traite directement, sans délégation.',
     ].join('\n'),
     [
@@ -57,6 +75,7 @@ export const mainRule = () =>
       '- Level 0 (you): you plan and delegate. For work spanning several workstreams, start one sub-agent (Agent tool) per workstream with a complete brief; you check and assemble their results.',
       '- Level 1: each sub-agent orchestrates its workstream and hands individual tasks to sub-sub-agents (level 2).',
       'The mod chooses each level’s model: do not set the Agent tool’s model parameter yourself.',
+      'Sub-sessions (start_session): never Opus, which is reserved for the orchestrating session; Sonnet for a complex task, Haiku for the rest. The mod corrects the model at launch.',
       'A simple question or a small change is handled directly, without delegation.',
     ].join('\n'),
   )

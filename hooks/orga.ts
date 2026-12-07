@@ -7,7 +7,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Chantier, ChantierStatus, EngineFacts, Levels } from '../types'
-import { LEVELS_DEFAULT, level1Rule, levelOf, mainRule, modelFor, nextModel, upsertChantier } from './autonomie'
+import { LEVELS_DEFAULT, START_SESSION_TOOL, level1Rule, levelOf, mainRule, modelFor, nextModel, sessionModel, upsertChantier } from './autonomie'
 import { SYSTEM_TITLES, isSystemTurn, turnTitle } from './deck-lib'
 import { clip } from './lib'
 import { isBlank } from './reliability'
@@ -197,6 +197,14 @@ export async function withLevel<E extends SpawnInput>($: Dollar, e: E): Promise<
   const depth = (await read($, factsAtom)).depth ?? 1
   const prompt = level === 1 && depth >= DEPTH_FOR_LEVEL2 ? `${e.prompt}\n${level1Rule()}` : e.prompt
   return { ...e, model, prompt }
+}
+
+/** Lancement d'une sous-session (start_session) : modèle ramené à Sonnet ou Haiku, jamais Opus. */
+export async function withSessionModel<E extends { tool: string }>($: Dollar, e: E): Promise<E> {
+  if (e.tool !== START_SESSION_TOOL) return e
+  const input = e as unknown as { model?: unknown; prompt?: unknown; title?: unknown }
+  const model = sessionModel(await read($, levelsAtom), input)
+  return model && model !== input.model ? { ...e, model } : e
 }
 
 /** Consigne de niveau 0 pour le prompt système (vide quand les niveaux sont coupés). */

@@ -7,7 +7,7 @@ import { test } from './test-kit'
 import type { TestBody } from 'claude-code/testing'
 
 import type { Chantier, Limit, Sample } from '../types'
-import { LEVELS_DEFAULT, level1Rule, autonomyHours, isComplex, modelFor, nextModel, upsertChantier } from './autonomie'
+import { LEVELS_DEFAULT, level1Rule, autonomyHours, isComplex, modelFor, nextModel, sessionModel, upsertChantier } from './autonomie'
 import { launchOptions, PILOTE_TOOL_FULL } from './pilote-lib'
 
 type Dollar = Parameters<TestBody>[0]
@@ -17,6 +17,15 @@ const HOUR = 3_600_000
 const NOW = 10 * HOUR
 
 // ---- 1. logique pure ---------------------------------------------------------------------
+
+test('sessionModel : sous-session jamais en Opus ; Sonnet si complexe, sinon Haiku ; Sonnet/Haiku demandé gardé', () => {
+  expect(sessionModel(LEVELS_DEFAULT, { prompt: 'Corrige une faute de frappe', model: 'claude-opus-5-5' })).toBe('claude-haiku-5-5')
+  expect(sessionModel(LEVELS_DEFAULT, { prompt: 'Refactor du module de droits' })).toBe('claude-sonnet-5-5')
+  expect(sessionModel(LEVELS_DEFAULT, { title: 'Audit sécurité', prompt: 'Voir le brief' })).toBe('claude-sonnet-5-5')
+  expect(sessionModel(LEVELS_DEFAULT, { prompt: 'Refactor', model: 'claude-haiku-5-5' })).toBe('claude-haiku-5-5')
+  expect(sessionModel(LEVELS_DEFAULT, { title: 'Proposition seule' })).toBe(undefined)
+  expect(sessionModel({ ...LEVELS_DEFAULT, isOn: false }, { prompt: 'x', model: 'claude-opus-5-5' })).toBe(undefined)
+})
 
 test('modelFor : niveau 1 Sonnet ; niveau 2 Haiku, Sonnet si complexe, modèle demandé gardé en auto', () => {
   expect(modelFor(LEVELS_DEFAULT, 1, 'Chantier API')).toBe('sonnet')

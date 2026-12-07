@@ -1,6 +1,6 @@
 {
   "name": "orchestre",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Multi-agent control room for Claude Code: live feed, agent levels, approvals, usage, autonomous pilot (tests → CI → production) and shared workstreams.",
   "license": "MIT",
   "types": "./types/index.d.ts",
