@@ -67,7 +67,7 @@ import {
 } from './lib'
 import { jaugeText } from './deck-views'
 import { band, hint, modes, pane } from './views'
-import { isAutoOn, loadOrga, markSelf, onMainTurn, orgaActions, orgaSections, selfId, startOrga, withLevel, withSessionModel } from './orga'
+import { isAutoOn, loadOrga, markSelf, onMainTurn, orgaActions, orgaSections, selfId, startOrga, withLevel, withSessionModel, claimAutoInheritance, withAutoInheritance } from './orga'
 import { readRegistre, summarize, verifyChain } from './registre'
 import { cleanCostly, noteCommand, noteDeployHead, recordApproved, recordEvaluation, recordFailedPause, releaseBody, resetCommands, takeDeployHead, writeReleased } from './pilote-registre'
 import { askRating, confirmDeploy, detectLinter, isOwnQuestion } from './qualite'
@@ -1135,7 +1135,8 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('prompt.submit', async ($, e, next) => {
+  on('prompt.submit', async ($, submitted, next) => {
+    const e = { ...submitted, text: await claimAutoInheritance($, submitted.text) } // sous-session : héritage du mode autonome
     lastPrompt = e.text
     await setCap($, { isHidden: true })
     // Pilote en cadrage : la consigne accompagne le premier message (une section du prompt système
@@ -1190,7 +1191,7 @@ export const register: Register = (on, options) => {
     const out = pilot === 'skip' ? undefined : await gate($, e.tool_use_id, e.tool, e.agentId, input)
     if (out) return out
     // Sous-session : le mod impose Sonnet ou Haiku (jamais Opus), comme pour les sous-agents.
-    const ran = await next(await withSessionModel($, e))
+    const ran = await next(await withAutoInheritance($, await withSessionModel($, e)))
     // Un fichier modifié pendant l'étape tests invalide les preuves de test et de lint déjà retenues.
     if (EDIT_TOOLS.has(e.tool) && isSuccess(ran)) await update($, piloteAtom, invalidateProof).catch(err => $.ui.log(`orchestre : preuve non invalidée (${String(err)})`, { to: 'debug' }))
     if (e.tool === 'Bash') await recordProof($, String(input.command ?? ''), isSuccess(ran), ran.text ?? ran.result).catch(err => $.ui.log(`orchestre : preuve du pilote non enregistrée (${String(err)})`, { to: 'debug' }))

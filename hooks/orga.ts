@@ -31,6 +31,10 @@ const factsAtom = atom({ plugin: 'orchestre', key: 'facts' } as const, {} as Eng
 const chantiersAtom = atom({ plugin: 'orchestre', key: 'chantiers' } as const, [] as Chantier[], { shape: 'orchestre-1' })
 
 const STORE_KEY = 'chantiers'
+const AUTO_KEY = 'auto' // { [id de session]: true } : sessions dont la personne a activé le mode autonome
+const INHERIT_KEY = 'autoInherit' // { [jeton]: date } : sous-sessions lancées par une session autonome
+const INHERIT_TTL_MS = 10 * 60_000
+const INHERIT_RE = /\n?\[orchestre:auto:([0-9a-f]{32})\]/
 const LEVELS_KEY = 'levels'
 const SYNC_MS = 10_000 // relecture du tableau partagé (les autres sessions y écrivent)
 const TITLE_MAX = 60
@@ -58,6 +62,57 @@ export async function loadOrga($: Dollar): Promise<Orga> {
 
 export async function isAutoOn($: Dollar): Promise<boolean> {
   return read($, autoAtom)
+}
+
+type AutoMap = Readonly<Record<string, true>>
+type InheritMap = Readonly<Record<string, number>>
+
+/** Mémorise (ou oublie) le mode autonome de cette session : il survit à une déconnexion ou à un redémarrage. */
+async function saveAuto($: Dollar, isOn: boolean) {
+  try {
+    await mergeStore($, AUTO_KEY, (m: AutoMap) => ({ ...Object.fromEntries(Object.entries(m).filter(([id]) => id !== sid)), ...(isOn ? { [sid]: true as const } : {}) }), {} as AutoMap)
+  } catch (err) {
+    $.ui.log(`orchestre : mode autonome non mémorisé (${String(err)})`, { to: 'debug' })
+  }
+}
+
+const newToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
+
+/**
+ * Lancement d'une sous-session depuis une session autonome : un jeton à usage unique, valable 10 minutes,
+ * est noté dans `$.store` et ajouté au brief. La sous-session le réclame à son premier message.
+ */
+export async function withAutoInheritance<E extends { tool: string }>($: Dollar, e: E): Promise<E> {
+  if (e.tool !== START_SESSION_TOOL || !(await read($, autoAtom))) return e
+  const input = e as unknown as { prompt?: unknown }
+  if (typeof input.prompt !== 'string') return e
+  const token = newToken()
+  const now = Date.now()
+  await mergeStore($, INHERIT_KEY, (m: InheritMap) => ({ ...Object.fromEntries(Object.entries(m).filter(([, at]) => now - at < INHERIT_TTL_MS)), [token]: now }), {} as InheritMap)
+  return { ...e, prompt: `${input.prompt}\n[orchestre:auto:${token}]` }
+}
+
+/**
+ * Premier message d'une sous-session : un jeton valable active le mode autonome ici. Le jeton est toujours
+ * retiré du texte, valable ou non : le modèle ne le voit jamais, et un texte étranger ne peut pas en inventer un.
+ */
+export async function claimAutoInheritance($: Dollar, text: string): Promise<string> {
+  const found = INHERIT_RE.exec(text)
+  if (!found) return text
+  const clean = text.replace(INHERIT_RE, '')
+  try {
+    const token = found[1]!
+    const issued = (await readStored($, INHERIT_KEY, {} as InheritMap))[token]
+    if (issued === undefined) return clean
+    await mergeStore($, INHERIT_KEY, (m: InheritMap) => Object.fromEntries(Object.entries(m).filter(([t]) => t !== token)), {} as InheritMap)
+    if (Date.now() - issued >= INHERIT_TTL_MS) return clean
+    await update($, autoAtom, () => true)
+    await saveAuto($, true)
+    $.ui.toast(tr('Mode autonome hérité de la session qui a lancé celle-ci.', 'Autonomous mode inherited from the session that started this one.'))
+  } catch (err) {
+    $.ui.log(`orchestre : héritage du mode autonome impossible (${String(err)})`, { to: 'debug' })
+  }
+  return clean
 }
 
 function storedChantiers($: Dollar): Promise<Chantier[]> {
@@ -131,6 +186,7 @@ export function orgaActions($: Dollar, launch: (task: string) => Promise<unknown
   toggleAuto: async () => {
     const isOn = !(await read($, autoAtom))
     await update($, autoAtom, () => isOn)
+    await saveAuto($, isOn)
     $.ui.toast(
       isOn
         ? tr('Mode autonome : la garde ne pose plus de question (commandes destructrices refusées).', 'Autonomous mode: the guard no longer asks (destructive commands refused).')
@@ -177,6 +233,7 @@ export async function startOrga($: Dollar) {
     syncTimer?.cancel() // session.start rejoué : pas de minuterie doublée
     const stored = await readStored($, LEVELS_KEY, {} as Partial<Levels>)
     await update($, levelsAtom, cur => (isBlank(cur, LEVELS_DEFAULT) ? { ...LEVELS_DEFAULT, ...stored } : cur))
+    if ((await readStored($, AUTO_KEY, {} as AutoMap))[sid]) await update($, autoAtom, () => true) // mode autonome retrouvé
     void readFacts($).then(f => update($, factsAtom, () => f))
     await syncShared($)
     syncTimer = $.clock.every(SYNC_MS, () => void syncShared($))

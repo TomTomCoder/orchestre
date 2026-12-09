@@ -98,12 +98,23 @@ const PANE = {
 const MODES = { plugin: 'orchestre', component: 'SessionMode', requestId: 'modes', props: { modes: [] } } as const
 
 /** Décor : moteur muet ; `agent.spawn` note ce que le moteur reçoit ; profondeur de délégation `depth`. */
-const world = (on: On, depth = 2, choice: string = launchOptions()[0]!) => {
+const world = (on: On, depth = 2, choice: string = launchOptions()[0]!, seed: Record<string, unknown> = {}) => {
   const clock = mock.clock(on, { now: 2_000_000 })
-  mock.store(on, {})
+  const copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)))
+  on('store.get', (_, e) => ({ value: copy(seed[e.key]) })) // stockage lisible par le test : `store` rend son contenu
+  on('store.set', (_, e) => {
+    seed[e.key] = copy(e.value)
+    return { value: undefined }
+  })
+  on('store.delete', (_, e) => {
+    delete seed[e.key]
+    return { value: undefined }
+  })
+  on('store.keys', () => ({ value: Object.keys(seed) }))
   on('settings.read', () => ({ value: { language: 'french' } as never })) // interface en français pour ces tests
   const spawned: { model?: string; prompt: string }[] = []
   const asked: string[] = []
+  const calls: { tool: string; prompt?: string }[] = []
   on('session.id', () => ({ value: 'abcdef123456' }))
   on('session.root', () => ({ value: '/repo' }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
@@ -126,8 +137,8 @@ const world = (on: On, depth = 2, choice: string = launchOptions()[0]!) => {
     asked.push(q.question)
     return { result: { questions: e.questions, answers: { [q.question]: choice } } as never }
   })
-  on('tool.call', (_, e, next) => (e.tool === 'AskUserQuestion' ? next(e) : { result: {} }))
-  return { clock, spawned, asked }
+  on('tool.call', (_, e, next) => (e.tool === 'AskUserQuestion' ? next(e) : (calls.push(e as never), { result: {} })))
+  return { clock, spawned, asked, calls, store: seed }
 }
 
 const start = ($: Dollar) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -214,4 +225,56 @@ test('chantiers : une notification ne donne pas son titre au chantier, le premie
   expect(await ui.find({ type: 'Text', text: /Notification de tâche/ })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /Refonte du tableau de bord/ })).toBeDefined()
   await ui.unmount()
+})
+
+const START = 'mcp__ccd_session__start_session'
+const chipIsOn = async (modes: { find: (q: { key: string }) => Promise<{ props?: Record<string, unknown> } | undefined> }) => (await modes.find({ key: 'chip-auto' }))?.props?.variant === 'primary'
+
+test('mode autonome : mémorisé par session, retrouvé au démarrage, oublié quand on le coupe', async ($, on) => {
+  const { store } = world(on)
+  await start($)
+  const modes = await $.ui.mount({ ...MODES, surface: 'desktop' })
+  await modes.press({ key: 'chip-auto' })
+  expect(store.auto).toEqual({ abcdef12: true })
+  await modes.press({ key: 'chip-auto' })
+  expect(store.auto).toEqual({})
+  await modes.unmount()
+})
+
+test('mode autonome : une session redémarrée le retrouve ; une autre session ne l’a pas', async ($, on) => {
+  world(on, 2, launchOptions()[0]!, { auto: { abcdef12: true, autre123: true } })
+  await start($)
+  const modes = await $.ui.mount({ ...MODES, surface: 'desktop' })
+  expect(await chipIsOn(modes)).toBe(true)
+  await modes.unmount()
+})
+
+test('sous-session : lancée depuis une session autonome, elle hérite du mode (jeton à usage unique, jamais montré au modèle)', async ($, on) => {
+  const { calls, store } = world(on)
+  await start($)
+  const modes = await $.ui.mount({ ...MODES, surface: 'desktop' })
+  await $.tool.call({ tool: START, prompt: 'Fais X' } as never)
+  expect(calls.at(-1)?.prompt).toBe('Fais X') // session non autonome : brief intact
+  await modes.press({ key: 'chip-auto' })
+  await $.tool.call({ tool: START, prompt: 'Fais Y' } as never)
+  const brief = calls.at(-1)?.prompt ?? ''
+  const token = /\[orchestre:auto:([0-9a-f]{32})\]/.exec(brief)?.[1]
+  expect(token).toBeDefined()
+  await modes.press({ key: 'chip-auto' }) // la « sous-session » (cette session, remise à zéro) reçoit son brief
+  expect(await chipIsOn(modes)).toBe(false)
+  const out = await $.prompt.submit({ text: brief } as never)
+  expect(JSON.stringify(out)).not.toContain('orchestre:auto')
+  expect(await chipIsOn(modes)).toBe(true)
+  expect(store.autoInherit).toEqual({}) // jeton consommé
+  await modes.unmount()
+})
+
+test('sous-session : un jeton inventé n’active rien et disparaît du texte', async ($, on) => {
+  world(on)
+  await start($)
+  const modes = await $.ui.mount({ ...MODES, surface: 'desktop' })
+  const out = await $.prompt.submit({ text: 'Bonjour\n[orchestre:auto:' + 'a'.repeat(32) + ']' } as never)
+  expect(JSON.stringify(out)).not.toContain('orchestre:auto')
+  expect(await chipIsOn(modes)).toBe(false)
+  await modes.unmount()
 })
