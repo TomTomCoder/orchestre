@@ -199,9 +199,10 @@ test('track : largeur constante, pastille mobile en cours, rangée à droite une
   expect(total(done)).toBe(width)
 })
 
-test('CAP_TRACKS : les 4 pistes fixes demandées', () => {
-  expect(capTracks()).toHaveLength(4)
-  expect(capTracks()[2]).toBe('Analyse toutes les sessions et sous-sessions')
+test('CAP_TRACKS : les 3 pistes fixes demandées', () => {
+  expect(capTracks()).toHaveLength(3)
+  expect(capTracks()[0]).toContain('% d’avancement par évolution')
+  expect(capTracks()[2]).toContain('réponse en reco')
 })
 
 test('improvePrompt : sections, consignes ajoutées, idempotent', () => {
@@ -272,7 +273,7 @@ test('un sous-agent terminé montre « ✓ » sans jouer de son (sons coupés)',
 
 // ---- 4. CAP -----------------------------------------------------------------------
 
-test('après une réponse, la carte propose 4 pistes ; cap-1 envoie la piste', async ($, on) => {
+test('après une réponse, la carte propose 3 pistes ; cap-1 envoie la piste', async ($, on) => {
   const answer = "J'ai modifié le fichier. Si tu veux, je peux ajouter les tests."
   const world = newWorld({ answer, tools: ['Edit'] })
   const { clock, calls } = engine(on, world)
@@ -284,15 +285,16 @@ test('après une réponse, la carte propose 4 pistes ; cap-1 envoie la piste', a
   expect(await ui.find({ text: /Et maintenant, on fait quoi/ })).toBeDefined()
   const first = await ui.find({ key: 'cap-1' })
   expect(first).toBeDefined()
-  expect(await ui.find({ key: 'cap-4' })).toBeDefined()
+  expect(await ui.find({ key: 'cap-3' })).toBeDefined()
+  expect(await ui.find({ key: 'cap-4' })).toBeUndefined()
   expect(await ui.find({ key: 'cap-hide' })).toBeUndefined()
   await ui.press({ key: 'cap-1' })
   expect(calls.submits).toHaveLength(1)
-  expect(calls.submits[0]).toContain('Résume ce qui vient')
+  expect(calls.submits[0]).toContain('% d’avancement par évolution')
   await ui.unmount()
 })
 
-test('la carte CAP montre les numéros [1] à [5] et le bouton Envoyer', async ($, on) => {
+test('la carte CAP montre les numéros [1] à [4] et le bouton Envoyer', async ($, on) => {
   const answer = "J'ai modifié le fichier. Si tu veux, je peux ajouter les tests."
   const world = newWorld({ answer, tools: ['Edit'] })
   const { clock } = engine(on, world)
@@ -300,7 +302,7 @@ test('la carte CAP montre les numéros [1] à [5] et le bouton Envoyer', async (
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await runTurn($, answer)
   await clock.advance(1000)
-  for (const n of [1, 2, 3, 4, 5]) {
+  for (const n of [1, 2, 3, 4]) {
     expect(await ui.find({ text: `[${n}]` })).toBeDefined()
   }
   expect(await ui.find({ key: 'cap-send' })).toBeDefined()

@@ -102,7 +102,7 @@ export const capCard = (t: T, d: Data, act: Actions): RenderElement => {
             <Box>
               <Text>{tr('Autre', 'Other')}</Text>
               <Box flexGrow={1} />
-              <Text dimColor>[5]</Text>
+              <Text dimColor>{`[${d.cap.suggestions.length + 1}]`}</Text>
             </Box>
             <Input
               key="cap-other"

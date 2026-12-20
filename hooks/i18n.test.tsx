@@ -119,7 +119,7 @@ test('en anglais : carte « What now? », question d’approbation et question d
   await $.turn.start({ text: 'go', turnId: 't1' })
   await $.turn.complete({ answer: 'Done.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
   expect(await band.find({ text: /What now\?/ })).toBeDefined()
-  expect(await band.find({ text: /Summarise what has just been done/ })).toBeDefined()
+  expect(await band.find({ text: /progress % for each change/ })).toBeDefined()
   await band.unmount()
 
   await $.tool.call({ tool: 'Bash', command: 'git push origin main' } as never)

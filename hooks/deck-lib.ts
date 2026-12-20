@@ -212,12 +212,17 @@ export const pruneRows = (rows: readonly TurnRow[], now: number): TurnRow[] =>
 // ---- CAP : pistes de relance (fixes, choisies par l'utilisateur) -------------------
 
 export const capTracks = (): string[] => [
-  tr("Résume ce qui vient d'être fait en quelques lignes", 'Summarise what has just been done in a few lines'),
-  tr('Quelle est la prochaine étape logique ?', 'What is the next logical step?'),
-  tr('Analyse toutes les sessions et sous-sessions', 'Analyse all sessions and sub-sessions'),
   tr(
-    'Analyse toutes les sessions et sous-sessions, et pose-moi des questions progressivement pour chaque session afin de décider et te permettre d’avancer en autonomie',
-    'Analyse all sessions and sub-sessions, and ask me questions one session at a time so I can decide and you can move forward on your own',
+    'Analyse toutes les sessions et CI et fais-moi un récap et donne-moi un % d’avancement par évolution',
+    'Analyse all sessions and CI runs, give me a recap and a progress % for each change',
+  ),
+  tr(
+    'Montre-moi le plan complet des évolutions prévues et passées dans la semaine avec % d’avancement',
+    'Show me the full plan of the changes planned and done this week, with progress %',
+  ),
+  tr(
+    'Analyse toutes les sessions et CI et pose-moi des questions progressivement (avec une réponse en reco) pour décider des prochaines actions afin que tu sois autonome',
+    'Analyse all sessions and CI runs and ask me questions one at a time (each with a recommended answer) so I can decide the next actions and you can work on your own',
   ),
 ]
 
