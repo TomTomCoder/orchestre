@@ -84,7 +84,7 @@ const stateSpy = (on: On, seed: Record<string, [value: unknown, reads: number]> 
 const engine = (on: On, world: World, data: Record<string, unknown> = {}, now = NOW) => {
   const clock = mock.clock(on, { now })
   memoryStore(on, data, world)
-  on('settings.read', () => ({ value: { language: 'french' } as never }))
+  on('settings.read', () => ({ value: { language: 'french', sandbox: { enabled: true, allowUnsandboxedCommands: false } } as never }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: `${SESSION}3456` }))
   on('session.root', () => ({ value: '/repo' }))

@@ -17,12 +17,15 @@ export const REGISTRE = '/repo/.orchestre/releases.jsonl'
 export const DEPLOY = 'vercel --prod'
 export const DIGEST = `sha256:${'ab12'.repeat(16)}`
 
-export type Git = { head: string; porcelain: string; runs: unknown[]; log: string }
+/** `changed` : sortie de `git diff --name-only` (fichiers commités depuis le feu vert) ; vide par défaut. */
+export type Git = { head: string; porcelain: string; runs: unknown[]; log: string; changed: string }
 export const green = (sha: string) => [{ databaseId: 7, headSha: sha, status: 'completed', conclusion: 'success', name: 'build', workflowName: 'CI', url: 'https://gh/7' }]
 
 export type WorldOptions = {
   rating?: string
   deployAnswer?: string
+  /** Réponse à la question du feu vert (la première option par défaut). */
+  launchAnswer?: string
   files?: Record<string, string>
   /** Les questions « Prod » attendent cette promesse avant de répondre. */
   hold?: Promise<void>
@@ -48,13 +51,13 @@ export const world = (on: On, opts: WorldOptions = {}) => {
   })
   on('store.keys', () => ({ value: Object.keys(data) }))
   const files = new Map<string, string>(Object.entries(opts.files ?? {}))
-  const g: Git = { head: SHA, porcelain: '', runs: [], log: 'aaa1111 feat: x' }
+  const g: Git = { head: SHA, porcelain: '', runs: [], log: 'aaa1111 feat: x', changed: '' }
   const asked: { question: string; options: readonly string[]; header?: string }[] = []
   const toasts: string[] = []
   const outputs = new Map<string, string>()
-  const state = { failWrite: false }
+  const state = { failWrite: false, failGit: false }
   const calls: string[][] = []
-  on('settings.read', () => ({ value: { language: 'french' } as never }))
+  on('settings.read', () => ({ value: { language: 'french', sandbox: { enabled: true, allowUnsandboxedCommands: false } } as never }))
   on('session.id', () => ({ value: 'abcdef123456' }))
   on('session.root', () => ({ value: '/repo' }))
   on('command.register', () => ({ value: { command: 'x' } }))
@@ -84,11 +87,12 @@ export const world = (on: On, opts: WorldOptions = {}) => {
     const argv = [...e.argv]
     calls.push(argv)
     const [bin, sub] = argv
-    if (opts.failing?.includes(String(bin))) return { value: { exitCode: 1, stdout: '', stderr: 'not found', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (opts.failing?.includes(String(bin)) || (bin === 'git' && state.failGit)) return { value: { exitCode: 1, stdout: '', stderr: 'not found', isStdoutTruncated: false, isStderrTruncated: false } }
     const out =
       bin === 'git' && sub === 'rev-parse' ? g.head
       : bin === 'git' && sub === 'branch' ? 'main'
       : bin === 'git' && sub === 'status' ? g.porcelain
+      : bin === 'git' && sub === 'diff' && argv.includes('--name-only') ? g.changed
       : bin === 'git' && sub === 'diff' ? ' src/a.ts | 4 ++--\n 1 file changed'
       : bin === 'git' && sub === 'log' ? g.log
       : bin === 'gh' && sub === 'repo' ? JSON.stringify({ nameWithOwner: 'me/repo' })
@@ -100,7 +104,7 @@ export const world = (on: On, opts: WorldOptions = {}) => {
     const q = e.questions[0]!
     asked.push({ question: q.question, options: q.options.map(o => o.label), header: q.header })
     if (q.header === 'Prod') await opts.hold
-    const answer = q.header === 'Prod' ? (opts.deployAnswer ?? 'Déployer') : q.header === 'Note' ? (opts.rating ?? 'Conforme') : launchOptions()[0]!
+    const answer = q.header === 'Prod' ? (opts.deployAnswer ?? 'Déployer') : q.header === 'Note' ? (opts.rating ?? 'Conforme') : (opts.launchAnswer ?? launchOptions()[0]!)
     return { result: { questions: e.questions, answers: { [q.question]: answer } } as never }
   })
   on('tool.call', (_, e, next) => {

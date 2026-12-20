@@ -5,7 +5,8 @@
  */
 import type { EngineInterface } from 'claude-code'
 
-import type { Pilote } from '../types'
+import type { Contract, Pilote } from '../types'
+import type { ModelUsage } from './calibrage'
 import { tr } from './i18n'
 import { classify } from './pilote-lib'
 import { isLintCommand, isTestCommand, type RepoFacts } from './pilote-checks'
@@ -68,7 +69,7 @@ async function write($: Dollar, root: string, body: Omit<EntryBody, 'ts'> & { ts
 export const cleanCostly = (raw: unknown): string[] =>
   Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && x.trim() !== '').slice(0, COSTLY_KEEP).map(x => safe(x, COSTLY_ITEM_MAX)) : []
 
-export async function recordApproved($: Dollar, root: string, session: string, plan: string, costly: readonly string[], isProdAllowed: boolean, facts: RepoFacts | undefined) {
+export async function recordApproved($: Dollar, root: string, session: string, plan: string, costly: readonly string[], isProdAllowed: boolean, facts: RepoFacts | undefined, contract?: Contract) {
   const recorded = boundPlan(plan)
   return write($, root, {
     type: 'approved',
@@ -77,6 +78,8 @@ export async function recordApproved($: Dollar, root: string, session: string, p
     planHash: await sha256(recorded), // le hash du texte réellement enregistré
     costlyDecisions: [...costly],
     prodAllowed: isProdAllowed,
+    // Champ optionnel : absent des anciennes entrées, dont le hash reste donc valide.
+    ...(contract ? { contract: { protectedGlobs: contract.protectedGlobs.map(g => safe(g)), baseSha: contract.baseSha, isProtectedAllowed: contract.isProtectedAllowed } } : {}),
     branch: facts?.branch ?? '',
     head: facts?.head ?? '',
   })
@@ -116,12 +119,17 @@ export async function recordFailedPause($: Dollar, root: string, session: string
   })
 }
 
-/** `ref` : hash de l'entrée notée ; `released` si une livraison a eu lieu, sinon `approved`. */
-export async function recordEvaluation($: Dollar, root: string, session: string, rating: Rating, ref: { hash: string; kind: 'released' | 'approved' }) {
+/**
+ * `ref` : hash de l'entrée notée ; `released` si une livraison a eu lieu, sinon `approved`.
+ * `models` (facultatif, voir `modelUsage`) : familles de modèles employées entre le feu vert et la livraison ;
+ * absent ou vide, le champ n'est pas écrit (entrée identique à celles d'avant).
+ */
+export async function recordEvaluation($: Dollar, root: string, session: string, rating: Rating, ref: { hash: string; kind: 'released' | 'approved' }, models?: readonly ModelUsage[]) {
   return write($, root, {
     type: 'evaluation',
     session,
     rating,
     ...(ref.kind === 'released' ? { releasedHash: ref.hash } : { approvedHash: ref.hash }),
+    ...(models && models.length > 0 ? { models: models.map(m => ({ ...m })) } : {}),
   })
 }

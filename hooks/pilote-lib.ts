@@ -9,6 +9,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { CiEvidence, Pilote, PiloteStep } from '../types'
+import { defaultContract, protectedOptionLabel } from './contract'
 import { tr } from './i18n'
 
 type Dollar = EngineInterface
@@ -136,17 +137,22 @@ export const addReason = (reasons: readonly string[] | undefined, why: string): 
 export const launchOptions = (): string[] => [
   tr('Oui, jusqu’en prod si la CI est verte (Recommandé)', 'Yes, all the way to production if CI is green (Recommended)'),
   tr('Oui, mais sans la prod', 'Yes, but without production'),
-  tr('Non, continuer le cadrage', 'No, keep scoping'),
+  // AskUserQuestion admet 4 options au plus : « continuer le cadrage » n'a plus la sienne (fermer le dialogue ou écrire un texte libre y revient).
+  protectedOptionLabel(),
   tr('Planifier pour plus tard', 'Plan for later'),
 ]
 
-export const applyLaunch = (p: Pilote, answer: string | undefined): Outcome => {
+/** `baseSha` : HEAD au moment du feu vert, point de départ de la différence git du contrat du plan. */
+export const applyLaunch = (p: Pilote, answer: string | undefined, baseSha?: string): Outcome => {
   const options = launchOptions()
-  if (answer === options[0] || answer === options[1]) {
+  const isProtectedAllowed = answer === options[2]
+  if (answer === options[0] || answer === options[1] || isProtectedAllowed) {
     const next: Pilote = {
       ...p,
       step: 'tests',
-      isProdAllowed: answer === options[0],
+      // L'option « tests et CI modifiables » est le feu vert complet (jusqu'en prod si la CI est verte), protection levée.
+      isProdAllowed: answer === options[0] || isProtectedAllowed,
+      contract: { ...defaultContract(baseSha), isProtectedAllowed },
       attempts: 0,
       idleTurns: 0,
       isPaused: false,
@@ -210,6 +216,16 @@ export const cadrageRule = () =>
     ].join('\n'),
   )
 
+/** Ligne de consigne sur le contrat du plan (aucune si pas de contrat ou si la personne a levé la protection). */
+const protectedRule = (p: Pilote, isFrench: boolean): string[] =>
+  p.contract && !p.contract.isProtectedAllowed
+    ? [
+        isFrench
+          ? `CONTRAT : ne modifie pas ces fichiers (${p.contract.protectedGlobs.join(', ')}). Le mod le contrôle par git et met le pilote en pause sans question.`
+          : `CONTRACT: do not modify these files (${p.contract.protectedGlobs.join(', ')}). The mod checks it through git and pauses the pilot without a question.`,
+      ]
+    : []
+
 const autonomyRule = (p: Pilote) =>
   tr(
     [
@@ -219,6 +235,7 @@ const autonomyRule = (p: Pilote) =>
       '1. tests : implémente, puis lance les tests locaux (et le linter du projet s’il en a un : chaque commande seule) ;',
       '2. ci : commit, push sur la branche convenue, attends la CI (gh run watch) ; le mod vérifie lui-même qu’elle est verte ;',
       '3. prod : seulement si autorisée, lance la commande de déploiement convenue, puis vérifie le résultat.',
+      ...protectedRule(p, true),
       `Échec : corrige et relance (${MAX_ATTEMPTS} tentatives par étape, puis pause). Commandes destructrices (rm -rf, reset --hard, DROP, push --force) refusées.`,
     ].join('\n'),
     [
@@ -228,6 +245,7 @@ const autonomyRule = (p: Pilote) =>
       '1. tests: implement, then run the local tests (and the project’s linter if it has one: each command alone);',
       '2. ci: commit, push to the agreed branch, wait for CI (gh run watch); the mod checks for itself that it is green;',
       '3. prod: only if allowed, run the agreed deployment command, then check the result.',
+      ...protectedRule(p, false),
       `Failure: fix and retry (${MAX_ATTEMPTS} attempts per step, then pause). Destructive commands (rm -rf, reset --hard, DROP, push --force) are refused.`,
     ].join('\n'),
   )

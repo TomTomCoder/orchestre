@@ -7,6 +7,7 @@
  */
 import type { EngineInterface } from 'claude-code'
 
+import { familySection } from './calibrage'
 import { tr } from './i18n'
 
 type Dollar = EngineInterface
@@ -222,8 +223,10 @@ export const summarize = (verdict: Verdict): string => {
   const ratings = entries.filter(e => e.type === 'evaluation').map(e => e.rating as Rating)
   const counts = (Object.keys(RATING_LABELS) as Rating[]).map(r => ({ r, n: ratings.filter(x => x === r).length })).filter(x => x.n > 0)
   const notes = counts.length > 0 ? counts.map(x => `${ratingLabel(x.r)} ${x.n}`).join(' · ') : tr('aucune', 'none')
-  return tr(
+  const head = tr(
     `Registre intègre : ${entries.length} entrée(s) ; ${release} ; notes humaines : ${notes}.`,
     `Register intact: ${entries.length} entry(ies); ${release}; human ratings: ${notes}.`,
   )
+  const byFamily = familySection(entries, ratingLabel)
+  return byFamily === '' ? head : `${head}\n${byFamily}`
 }

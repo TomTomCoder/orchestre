@@ -196,6 +196,8 @@ Outside the pilot, some commands ask for your approval, `git push` for instance.
 - **Who can turn it on:** only you. No tool available to the model can touch this button.
 - **Estimate:** the chip shows how long Claude can keep going on its own, for example “Autonomous ≈ 2.5 h”.
 
+**Full autonomy.** For long unattended runs, the pilot relies on a decision made by a human before departure (the green light and the plan’s contract), on a sandbox that you enable in Claude Code’s settings, and on an optional spending cap (`budgetUsd`). See [Full autonomy](docs/autonomie-pleine.md) (in French).
+
 ### 6. Organise agents into levels
 
 ![Agent levels: Opus plans, one Sonnet per workstream, Haiku or Sonnet executors](docs/images/levels.svg)

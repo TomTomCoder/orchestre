@@ -69,6 +69,8 @@ export const mainRule = () =>
       'Le mod choisit le modèle de chaque niveau : ne fixe pas toi-même le paramètre model de l’outil Agent.',
       'Sous-sessions (start_session) : jamais Opus, qui est réservé à la session qui orchestre ; Sonnet pour une tâche complexe, Haiku pour le reste. Le mod corrige le modèle au lancement.',
       'Une question simple ou une petite modification se traite directement, sans délégation.',
+      'Chaque agent consomme des tokens : ne délègue que si le travail a des morceaux indépendants.',
+      'Effort : bas pour les tâches simples, et constant dans une session (le changer en cours de route invalide le cache du prompt).',
     ].join('\n'),
     [
       'Levels of agents (orchestre mod):',
@@ -77,6 +79,8 @@ export const mainRule = () =>
       'The mod chooses each level’s model: do not set the Agent tool’s model parameter yourself.',
       'Sub-sessions (start_session): never Opus, which is reserved for the orchestrating session; Sonnet for a complex task, Haiku for the rest. The mod corrects the model at launch.',
       'A simple question or a small change is handled directly, without delegation.',
+      'Each agent consumes tokens: only delegate when the work has independent pieces.',
+      'Effort: low for simple tasks, and constant within a session (changing it midway invalidates the prompt cache).',
     ].join('\n'),
   )
 

@@ -1,6 +1,6 @@
 {
   "name": "orchestre",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "description": "Multi-agent control room for Claude Code: live feed, agent levels, approvals, usage, autonomous pilot (tests → CI → production) and shared workstreams.",
   "license": "MIT",
   "types": "./types/index.d.ts",
@@ -23,11 +23,23 @@
       "description": "Demande à la session principale de mettre à jour docs/etat-projet.md en fin de tâche (jamais aux sous-agents) / Asks the main session to update docs/etat-projet.md at the end of its task (never the subagents).",
       "default": true
     },
+    "budgetUsd": {
+      "type": "number",
+      "title": "Budget (USD)",
+      "description": "Optional spending budget for this session and its subagents, in US dollars. 0 disables it (default). At 80% a warning toast shows once; at 100% an autonomous pilot pauses with the reason and a toast says so (Auto is not switched off).",
+      "default": 0
+    },
     "confirmBeforeProd": {
       "type": "boolean",
       "title": "Confirmer avant la prod / Confirm before production",
       "description": "Avant chaque commande de déploiement du pilote, affiche la commande exacte, le HEAD, la CI et le diff, et demande confirmation (même en mode autonome) / Before each pilot deployment command, shows the exact command, HEAD, CI and diff and asks for confirmation (even in autonomous mode).",
       "default": false
+    },
+    "requireSandboxForAuto": {
+      "type": "boolean",
+      "title": "Require the Claude Code sandbox for autonomy",
+      "description": "Refuses the Auto button, autonomous-mode inheritance by a sub-session and the autonomous pilot launch while the Claude Code sandbox is not active (sandbox.enabled true and sandbox.allowUnsandboxedCommands false in Claude Code settings). The mod never changes those settings. If the settings cannot be read, autonomy is allowed with a warning.",
+      "default": true
     }
   }
 }

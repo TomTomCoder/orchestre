@@ -12,6 +12,8 @@ import { SYSTEM_TITLES, isSystemTurn, turnTitle } from './deck-lib'
 import { clip } from './lib'
 import { isBlank } from './reliability'
 import { tr } from './i18n'
+import { checkSandboxForAuto } from './sandbox'
+import type { AutoCheck } from './sandbox'
 import { mergeStore, readStored } from './store-merge'
 
 type Dollar = EngineInterface
@@ -106,6 +108,12 @@ export async function claimAutoInheritance($: Dollar, text: string): Promise<str
     if (issued === undefined) return clean
     await mergeStore($, INHERIT_KEY, (m: InheritMap) => Object.fromEntries(Object.entries(m).filter(([t]) => t !== token)), {} as InheritMap)
     if (Date.now() - issued >= INHERIT_TTL_MS) return clean
+    const check = await checkSandboxForAuto($)
+    if (!check.allowed) {
+      $.ui.toast(check.message ?? '') // bac à sable inactif : l'héritage est refusé, la session reste non autonome
+      return clean
+    }
+    if (check.warning) $.ui.toast(check.warning)
     await update($, autoAtom, () => true)
     await saveAuto($, true)
     $.ui.toast(tr('Mode autonome hérité de la session qui a lancé celle-ci.', 'Autonomous mode inherited from the session that started this one.'))
@@ -185,8 +193,14 @@ export function orgaActions($: Dollar, launch: (task: string) => Promise<unknown
   return {
   toggleAuto: async () => {
     const isOn = !(await read($, autoAtom))
+    const check: AutoCheck = isOn ? await checkSandboxForAuto($) : { allowed: true }
+    if (!check.allowed) {
+      $.ui.toast(check.message ?? '') // l'activation est refusée ; la couper reste toujours permis
+      return
+    }
     await update($, autoAtom, () => isOn)
     await saveAuto($, isOn)
+    if (check.warning) $.ui.toast(check.warning)
     $.ui.toast(
       isOn
         ? tr('Mode autonome : la garde ne pose plus de question (commandes destructrices refusées).', 'Autonomous mode: the guard no longer asks (destructive commands refused).')

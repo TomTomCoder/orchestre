@@ -111,7 +111,7 @@ const world = (on: On, depth = 2, choice: string = launchOptions()[0]!, seed: Re
     return { value: undefined }
   })
   on('store.keys', () => ({ value: Object.keys(seed) }))
-  on('settings.read', () => ({ value: { language: 'french' } as never })) // interface en français pour ces tests
+  on('settings.read', () => ({ value: { language: 'french', sandbox: { enabled: true, allowUnsandboxedCommands: false } } as never })) // interface en français pour ces tests
   const spawned: { model?: string; prompt: string }[] = []
   const asked: string[] = []
   const calls: { tool: string; prompt?: string }[] = []

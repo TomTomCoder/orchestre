@@ -194,6 +194,8 @@ Hors pilote, certaines commandes demandent votre accord, par exemple `git push`.
 - **Qui peut l'activer :** seulement vous. Aucun outil du modèle ne peut toucher ce bouton.
 - **Estimation :** la pastille affiche le temps pendant lequel Claude peut avancer seul, par exemple « Autonome ≈ 2,5 h ».
 
+**Autonomie pleine.** Pour les longues exécutions sans surveillance, le pilote s'appuie sur une décision humaine prise avant le départ (le feu vert et le contrat du plan), sur un bac à sable que vous activez dans les réglages de Claude Code, et sur un plafond de dépense facultatif (`budgetUsd`). Voir [Autonomie pleine](docs/autonomie-pleine.md).
+
 ### 6. Organiser les agents en NIVEAUX
 
 ![Les niveaux d'agents : Opus planifie, un Sonnet par chantier, des exécutants Haiku ou Sonnet](docs/images/niveaux.svg)

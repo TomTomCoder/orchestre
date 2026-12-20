@@ -119,7 +119,7 @@ const engine = (on: On, world: World, store: Record<string, unknown> = {}) => {
   const calls: Calls = { submits: [], fills: [], runs: [], plays: 0 }
   const clock = mock.clock(on, { now: 2_000_000 })
   mock.store(on, store)
-  on('settings.read', () => ({ value: { language: 'french' } as never })) // interface en français pour ces tests
+  on('settings.read', () => ({ value: { language: 'french', sandbox: { enabled: true, allowUnsandboxedCommands: false } } as never })) // interface en français pour ces tests
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 'abcdef123456' }))
   on('session.root', () => ({ value: '/repo' }))

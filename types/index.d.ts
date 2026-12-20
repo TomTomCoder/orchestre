@@ -118,11 +118,24 @@ export type Pilote = {
   reasons?: string[]
   /** Hash de l'entrée `approved` du registre, puis de l'entrée `released` une fois la prod livrée. */
   approvedHash?: string
+  /** Heure du feu vert (ms) : début de la fenêtre où l'usage des modèles est compté pour la note. */
+  approvedAt?: number
   releasedHash?: string
   /** La note humaine de ce chantier a déjà été demandée. */
   isRated?: boolean
   /** Entrée `released` figée mais pas encore écrite dans le registre (écriture ratée) : réessayée au tick suivant. */
   pendingRelease?: Record<string, unknown>
+  /** Contrat du plan, fixé au feu vert : fichiers protégés (tests, CI, linter) que l'exécution ne doit pas modifier. */
+  contract?: Contract
+}
+
+/** Contrat du plan : motifs de fichiers protégés, commit de départ et accord donné au feu vert. */
+export type Contract = {
+  protectedGlobs: string[]
+  /** HEAD au moment du feu vert : la différence git part de lui. */
+  baseSha?: string
+  /** La personne a choisi l'option « tests et CI modifiables » : plus de contrôle. */
+  isProtectedAllowed: boolean
 }
 
 /** État d'affichage du bandeau. */

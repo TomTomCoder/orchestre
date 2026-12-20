@@ -9,6 +9,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Pilote, PiloteStep } from '../types'
+import { contractSection, defaultContract } from './contract'
 import { tr } from './i18n'
 import { classify, isAutonomous, type Check } from './pilote-lib'
 import { bound, findDigest } from './registre'
@@ -161,7 +162,7 @@ export const proofCheck = (p: Pilote, step: PiloteStep, linter?: string): Check 
 export type RepoFacts = { branch: string; head: string; dirtyCount: number }
 const GIT_TIMEOUT_MS = 10_000
 
-async function git($: Dollar, args: string[]): Promise<string> {
+export async function git($: Dollar, args: string[]): Promise<string> {
   const r = await $.process.run(['git', ...args], { timeoutMs: GIT_TIMEOUT_MS })
   if (r.exitCode !== 0) throw new Error(r.stderr.trim().slice(0, 120) || `git ${args[0]}`)
   return r.stdout
@@ -267,6 +268,8 @@ export const launchQuestion = (plan: string, facts: RepoFacts | undefined, costl
     quotePlan(plan),
     '',
     costlySection(costly),
+    '',
+    contractSection(defaultContract(facts?.head)),
     '',
     `${tr('Relevé par le mod', 'Read by the mod')} : ${factsLine(facts)}`,
     '',

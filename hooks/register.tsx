@@ -10,7 +10,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Atom, EngineInterface, Register } from 'claude-code'
 
-import type { Cap, ChantierStatus, Ctx, Deck, Exchange, FeatureKey, Features, Limit, Pilote, ProjectView, Rec, Relay, Req, Sample, Status, TurnRow, UiState } from '../types'
+import type { Cap, ChantierStatus, Contract, Ctx, Deck, Exchange, FeatureKey, Features, Limit, Pilote, ProjectView, Rec, Relay, Req, Sample, Status, TurnRow, UiState } from '../types'
 import {
   CONTINUE_DELAY_MS,
   MAX_ATTEMPTS,
@@ -30,7 +30,8 @@ import {
   onTurnEnd,
   cadrageRule,
 } from './pilote-lib'
-import { deployPreflight, invalidateProof, isProofCommand, isSuccess, launchQuestion, proofCheck, redoCi, repoFacts, withProof } from './pilote-checks'
+import { contractViolation, pauseForContract, type Violation } from './contract-check'
+import { deployPreflight,invalidateProof, isProofCommand, isSuccess, launchQuestion, proofCheck, redoCi, repoFacts, withProof } from './pilote-checks'
 import type { Report } from './pilote-lib'
 import {
   DEFAULT_FEATURES,
@@ -67,10 +68,13 @@ import {
 } from './lib'
 import { jaugeText } from './deck-views'
 import { band, hint, modes, pane } from './views'
+import { checkSandboxForAuto, setRequireSandbox } from './sandbox'
+import { modelUsage } from './calibrage'
 import { isAutoOn, loadOrga, markSelf, onMainTurn, orgaActions, orgaSections, selfId, startOrga, withLevel, withSessionModel, claimAutoInheritance, withAutoInheritance } from './orga'
 import { readRegistre, summarize, verifyChain } from './registre'
 import { cleanCostly, noteCommand, noteDeployHead, recordApproved, recordEvaluation, recordFailedPause, releaseBody, resetCommands, takeDeployHead, writeReleased } from './pilote-registre'
 import { askRating, confirmDeploy, detectLinter, isOwnQuestion } from './qualite'
+import { checkBudget, parseBudget } from './budget'
 import { registreWriteDenial } from './registre-garde'
 import type { Actions, Data } from './tab-types'
 import { pickLang, setLang, tr } from './i18n'
@@ -213,6 +217,7 @@ const REGISTRE_COMMAND = 'registre'
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 let isRetryingRelease = false // une seule relance de l'entrée `released` en attente à la fois
 let confirmBeforeProd = false // option du mod : confirmation avant chaque déploiement du pilote
+let budgetUsd = 0 // option du mod : budget en dollars (0 = aucune alerte)
 
 // ponytail: sons coupés à la demande de l'utilisateur ; remettre `$.audio.play({ asset: `sounds/${name}.wav` })` pour les rétablir.
 const ding = (_$: Dollar, _name: 'ok' | 'fail' | 'ask' | 'alert' | 'done'): Promise<void> => Promise.resolve()
@@ -387,6 +392,7 @@ const refresh = async ($: Dollar) => {
     const isUnsaved = [...known.values()].some(r => isFinished(r.status) && !saved.has(r.id))
     if (isNewlyDone || gone.length > 0 || isUnsaved) await persistRecs($)
     await checkAlerts($, limits)
+    await checkBudget({ budget: budgetUsd, session, recs: recsNow, sessionUsd: usage.cost?.usd ?? 0, toast: (t, o) => $.ui.toast(t, o), getPilote: () => read($, piloteAtom), setPilote: p => setPilote($, p) })
     await sample($, at, limits)
     tick += 1
     if (tick % PROJECT_EVERY === 1) await loadProject($)
@@ -815,13 +821,18 @@ const transition = async <T extends { next: Pilote }>($: Dollar, change: (cur: P
 /** Fin du cadrage : question de lancement, puis état COURANT revérifié (la personne a pu couper ou mettre en pause entre-temps). */
 const serveLaunch = async ($: Dollar, plan: string, costly: readonly string[]): Promise<string> => {
   if (isLaunchAsking) return tr('Un dialogue de feu vert est déjà ouvert : attends la réponse de l’utilisateur.', 'A green-light dialog is already open: wait for the user’s answer.')
-  isLaunchAsking = true
+  isLaunchAsking = true // le verrou précède le contrôle (asynchrone) : un second appel ne passe pas entre-temps
   try {
+    // Autonomie : le bac à sable de Claude Code doit être actif (option requireSandboxForAuto) ; refus avant toute question.
+    const sandbox = await checkSandboxForAuto($)
+    if (!sandbox.allowed) return sandbox.message ?? ''
+    if (sandbox.warning) $.ui.toast(sandbox.warning)
     const answer = await askLaunch($, plan, costly)
-    const { from, out } = await transition($, cur => (cur.isOn && !cur.isPaused && cur.step === 'cadrage' ? applyLaunch(cur, answer) : undefined))
+    const baseSha = (await repoFacts($))?.head // HEAD au feu vert : départ de la différence git du contrat
+    const { from, out } = await transition($, cur => (cur.isOn && !cur.isPaused && cur.step === 'cadrage' ? applyLaunch(cur, answer, baseSha) : undefined))
     if (!out) return tr('Pilote coupé, en pause ou sorti du cadrage pendant la question : feu vert abandonné, rien n’est lancé.', 'Pilot switched off, paused or out of scoping during the question: green light dropped, nothing started.')
     if (out.next !== from) hasReportedThisTurn = true
-    if (out.next.step === 'tests') await registerApproval($, plan, costly, out.next.isProdAllowed)
+    if (out.next.step === 'tests') await registerApproval($, plan, costly, out.next.isProdAllowed, out.next.contract)
     if (answer === launchOptions()[3]) await markSelf($, { plan, status: 'planifie' })
     else if (out.next.step !== 'cadrage') await markSelf($, { plan, status: 'en-cours' })
     return out.text
@@ -841,10 +852,11 @@ const checkReport = async ($: Dollar, p: Pilote, report: Report) => {
 // ---- registre de mise en prod ---------------------------------------------------------
 
 /** Feu vert accepté : entrée `approved`, dont le hash est gardé dans l'état du pilote (lien de l'entrée `released`). */
-const registerApproval = async ($: Dollar, plan: string, costly: readonly string[], isProdAllowed: boolean) => {
+const registerApproval = async ($: Dollar, plan: string, costly: readonly string[], isProdAllowed: boolean, contract?: Contract) => {
   resetCommands()
-  const hash = await recordApproved($, root, session, plan, costly, isProdAllowed, await repoFacts($))
-  if (hash) await update($, piloteAtom, cur => ({ ...cur, approvedHash: hash }))
+  const hash = await recordApproved($, root, session, plan, costly, isProdAllowed, await repoFacts($), contract)
+  const approvedAt = await $.clock.now()
+  if (hash) await update($, piloteAtom, cur => ({ ...cur, approvedHash: hash, approvedAt }))
 }
 
 /** Prod acceptée : entrée `released` (preuves du pilote juste avant le rapport), puis la note humaine est demandée. */
@@ -882,7 +894,10 @@ const rateWork = async ($: Dollar) => {
   if (!ref) return
   const what = ref.kind === 'released' ? tr('La mise en prod est enregistrée.', 'The production release is recorded.') : tr('Chantier terminé.', 'Workstream finished.')
   const rating = await askRating($, what)
-  if (rating) await recordEvaluation($, root, session, rating, ref)
+  if (!rating) return
+  const now = await $.clock.now()
+  const models = modelUsage(await read($, recsAtom), from.approvedAt ?? now, now, session) // modèles utilisés depuis le feu vert
+  await recordEvaluation($, root, session, rating, ref, models)
 }
 
 /** Le bouton « Terminé » du tableau des chantiers demande aussi la note (chantier de cette session seulement). */
@@ -903,6 +918,17 @@ const showRegistre = async ($: Dollar): Promise<string> => {
   }
 }
 
+/** Contrat du plan violé : pause immédiate, sans question à la personne ; la violation est inscrite au registre. */
+const pauseOnContract = async ($: Dollar, p: Pilote, violation: Violation): Promise<string> => {
+  const text = `${violation.note} ${tr('Arrête-toi et explique la situation à l’utilisateur, sans poser de question.', 'Stop and explain the situation to the user, without asking a question.')}`
+  const { out } = await transition($, cur => (cur.isOn && !cur.isPaused && cur.step === p.step ? { next: pauseForContract(cur, violation), text } : undefined))
+  if (!out) return tr('L’état du pilote a changé pendant la vérification : rien n’est changé, signale l’étape à nouveau.', 'The pilot state changed during the check: nothing was changed, report the step again.')
+  hasReportedThisTurn = true
+  ding($, 'alert')
+  await recordFailedPause($, root, session, out.next, await repoFacts($))
+  return out.text
+}
+
 /** L'outil `pilote` : fin du cadrage (feu vert) ou rapport d'étape (vérifié par le mod). Réservé à la session principale. */
 const servePilote = async ($: Dollar, input: Record<string, unknown>): Promise<string> => {
   if (typeof input.agentId === 'string') return tr('L’outil pilote est réservé à la session principale : un sous-agent ne peut pas le piloter. Rien n’est changé.', 'The pilot tool is reserved for the main session: a subagent cannot drive it. Nothing was changed.')
@@ -918,6 +944,8 @@ const servePilote = async ($: Dollar, input: Record<string, unknown>): Promise<s
     statut: input.statut === 'echec' ? 'echec' : 'ok',
     resume: typeof input.resume === 'string' ? input.resume : undefined,
   }
+  const violation = report.statut === 'ok' && report.etape === p.step ? await contractViolation($, p, p.step) : undefined
+  if (violation) return pauseOnContract($, p, violation)
   const check = await checkReport($, p, report)
   const { from, out } = await transition($, cur => (cur.isOn && !cur.isPaused && cur.step === p.step ? applyReport(cur, report, check) : undefined))
   if (!out || !from) return tr('L’état du pilote a changé pendant la vérification : rien n’est changé, signale l’étape à nouveau.', 'The pilot state changed during the check: nothing was changed, report the step again.')
@@ -1046,6 +1074,8 @@ async function isMainPrompt($: Dollar, e: { model: string; traits: readonly stri
 
 export const register: Register = (on, options) => {
   patterns = parsePatterns(String(options?.sensitivePatterns ?? ''))
+  setRequireSandbox(options?.requireSandboxForAuto)
+  budgetUsd = parseBudget(options?.budgetUsd)
   confirmBeforeProd = options?.confirmBeforeProd === true || String(options?.confirmBeforeProd ?? '').toLowerCase() === 'true'
 
   on('session.start', async ($, e, next) => {

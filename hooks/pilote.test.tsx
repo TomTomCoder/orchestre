@@ -194,7 +194,11 @@ test('applyLaunch : option 0 → tests + prod autorisée ; option 1 → sans pro
   const noProd = applyLaunch(p, launchOptions()[1]).next
   expect(noProd.step).toBe('tests')
   expect(noProd.isProdAllowed).toBe(false)
-  expect(applyLaunch(p, launchOptions()[2]).next.step).toBe('cadrage')
+  const editable = applyLaunch(p, launchOptions()[2], SHA).next // option « tests et CI modifiables » : feu vert complet, contrat levé
+  expect(editable.step).toBe('tests')
+  expect(editable.isProdAllowed).toBe(true)
+  expect(editable.contract).toMatchObject({ baseSha: SHA, isProtectedAllowed: true })
+  expect(full.contract).toMatchObject({ isProtectedAllowed: false })
   expect(applyLaunch(p, 'texte libre').next.step).toBe('cadrage')
   expect(applyLaunch(p, undefined).next.step).toBe('cadrage')
 })
@@ -241,7 +245,7 @@ const MODES = { plugin: 'orchestre', component: 'SessionMode', requestId: 'modes
 const world = (on: On, choice: string = launchOptions()[0]!, onAsk?: () => Promise<void>) => {
   const clock = mock.clock(on, { now: 2_000_000 })
   mock.store(on, {})
-  on('settings.read', () => ({ value: { language: 'french' } as never })) // interface en français pour ces tests
+  on('settings.read', () => ({ value: { language: 'french', sandbox: { enabled: true, allowUnsandboxedCommands: false } } as never })) // interface en français pour ces tests
   const submits: string[] = []
   const asked: { question: string; options: readonly string[]; header?: string }[] = []
   on('session.id', () => ({ value: 'abcdef123456' }))
@@ -344,7 +348,7 @@ test('cadrage_fini : la réponse « sans la prod » marque la prod non autorisé
 })
 
 test('cadrage_fini : « continuer le cadrage » reste au cadrage', async ($, on) => {
-  world(on, launchOptions()[2])
+  world(on, 'Non, continuer le cadrage') // texte libre : l'option dédiée n'existe plus (4 options au plus)
   await start($)
   const ran = await launch($)
   expect(String(ran.result)).toContain('le cadrage continue')
