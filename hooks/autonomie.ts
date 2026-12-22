@@ -44,8 +44,8 @@ export const modelFor = (levels: Levels, level: 1 | 2, prompt: string, given?: s
 
 /** Outil de l'app qui lance une sous-session. */
 export const START_SESSION_TOOL = 'mcp__ccd_session__start_session'
-// ponytail: ids figés ; à mettre à jour à la prochaine génération de modèles.
-const SESSION_MODEL = { sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' } as const
+// Alias, pas des ids : le moteur les résout vers la dernière version (rien à mettre à jour à chaque génération).
+const SESSION_MODEL = { sonnet: 'sonnet', haiku: 'haiku' } as const
 
 /**
  * Modèle d'une sous-session : jamais Opus (réservé à la session qui orchestre). Un Sonnet ou un Haiku

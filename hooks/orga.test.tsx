@@ -19,9 +19,9 @@ const NOW = 10 * HOUR
 // ---- 1. logique pure ---------------------------------------------------------------------
 
 test('sessionModel : sous-session jamais en Opus ; Sonnet si complexe, sinon Haiku ; Sonnet/Haiku demandé gardé', () => {
-  expect(sessionModel(LEVELS_DEFAULT, { prompt: 'Corrige une faute de frappe', model: 'claude-opus-5-5' })).toBe('claude-haiku-5-5')
-  expect(sessionModel(LEVELS_DEFAULT, { prompt: 'Refactor du module de droits' })).toBe('claude-sonnet-5-5')
-  expect(sessionModel(LEVELS_DEFAULT, { title: 'Audit sécurité', prompt: 'Voir le brief' })).toBe('claude-sonnet-5-5')
+  expect(sessionModel(LEVELS_DEFAULT, { prompt: 'Corrige une faute de frappe', model: 'claude-opus-5-5' })).toBe('haiku')
+  expect(sessionModel(LEVELS_DEFAULT, { prompt: 'Refactor du module de droits' })).toBe('sonnet')
+  expect(sessionModel(LEVELS_DEFAULT, { title: 'Audit sécurité', prompt: 'Voir le brief' })).toBe('sonnet')
   expect(sessionModel(LEVELS_DEFAULT, { prompt: 'Refactor', model: 'claude-haiku-5-5' })).toBe('claude-haiku-5-5')
   expect(sessionModel(LEVELS_DEFAULT, { title: 'Proposition seule' })).toBe(undefined)
   expect(sessionModel({ ...LEVELS_DEFAULT, isOn: false }, { prompt: 'x', model: 'claude-opus-5-5' })).toBe(undefined)
