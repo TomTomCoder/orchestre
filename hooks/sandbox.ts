@@ -51,11 +51,11 @@ export async function readSandbox($: Dollar): Promise<SandboxReport> {
   }
 }
 
-let isSandboxRequired = true // option du mod `requireSandboxForAuto` (défaut : vrai)
+let isSandboxRequired = false // option du mod `requireSandboxForAuto` (défaut : faux : l'autonomie ne dépend pas du bac à sable)
 
-/** Option `requireSandboxForAuto` : seule la valeur `false` l'écarte. */
+/** Option `requireSandboxForAuto` : seule la valeur `true` l'active. */
 export function setRequireSandbox(value: unknown): void {
-  isSandboxRequired = value !== false && String(value ?? '').toLowerCase() !== 'false'
+  isSandboxRequired = value === true || String(value ?? '').toLowerCase() === 'true'
 }
 
 /** Ce que la personne doit changer dans les réglages de Claude Code (le mod ne les modifie jamais). */

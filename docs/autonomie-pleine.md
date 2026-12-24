@@ -20,7 +20,7 @@ Le mod ne peut pas changer les réglages de Claude Code, et il ne le fait pas. L
 1. **Bac à sable activé** : les commandes Bash s'exécutent dans le bac à sable du système (commande `/sandbox`, ou la clé `sandbox.enabled` des réglages).
 2. **Contournement hors du bac interdit** : le modèle ne doit pas pouvoir relancer une commande hors du bac à sable (réglage `allowUnsandboxedCommands` à `false`).
 
-L'option du mod `requireSandboxForAuto` (`true` par défaut) indique que l'autonomie pleine exige ce bac à sable. Elle exprime une exigence ; elle ne modifie aucun réglage de Claude Code. Si vous la passez à `false`, vous acceptez de lancer l'autonomie sans cette protection.
+L'option du mod `requireSandboxForAuto` (`false` par défaut) permet d'exiger ce bac à sable pour l'autonomie pleine : une fois à `true`, le bouton Auto, l'héritage par les sous-sessions et le pilote autonome sont refusés tant que le bac à sable n'est pas actif. Elle ne modifie aucun réglage de Claude Code. Sans cette option, l'autonomie fonctionne sans cette protection.
 
 Le bac à sable est le vrai garde-fou : il limite ce que les commandes peuvent écrire et joindre, même si la garde du mod est contournée.
 

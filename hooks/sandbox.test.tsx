@@ -94,7 +94,7 @@ const world = (on: On, initial: unknown, opts: { broken?: boolean; seed?: Record
 const start = ($: Dollar) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 const chipIsOn = async (modes: { find: (q: { key: string }) => Promise<{ props?: Record<string, unknown> } | undefined> }) => (await modes.find({ key: 'chip-auto' }))?.props?.variant === 'primary'
 
-test('bouton Auto : refusé avec un bac à sable inactif, le toast dit quels réglages changer', async ($, on) => {
+test('bouton Auto : refusé avec un bac à sable inactif, le toast dit quels réglages changer', { options: { requireSandboxForAuto: true } }, async ($, on) => {
   const { toasts, store } = world(on, { sandbox: { enabled: false } })
   await start($)
   const modes = await $.ui.mount(MODES)
@@ -120,7 +120,7 @@ test('bouton Auto : autorisé avec un bac à sable actif, et toujours coupable',
   await modes.unmount()
 })
 
-test('bouton Auto : état inconnu (lecture impossible) → autorisé avec un avertissement', async ($, on) => {
+test('bouton Auto : état inconnu (lecture impossible) → autorisé avec un avertissement', { options: { requireSandboxForAuto: true } }, async ($, on) => {
   const { toasts } = world(on, {}, { broken: true })
   await start($)
   const modes = await $.ui.mount(MODES)
@@ -130,7 +130,7 @@ test('bouton Auto : état inconnu (lecture impossible) → autorisé avec un ave
   await modes.unmount()
 })
 
-test('héritage : une sous-session n’hérite pas du mode autonome si le bac à sable est inactif', async ($, on) => {
+test('héritage : une sous-session n’hérite pas du mode autonome si le bac à sable est inactif', { options: { requireSandboxForAuto: true } }, async ($, on) => {
   const { toasts, store, current } = world(on, ACTIVE)
   await start($)
   const modes = await $.ui.mount(MODES)
@@ -147,7 +147,7 @@ test('héritage : une sous-session n’hérite pas du mode autonome si le bac à
   await modes.unmount()
 })
 
-test('pilote : le feu vert du lancement autonome est refusé sans question si le bac à sable est inactif', async ($, on) => {
+test('pilote : le feu vert du lancement autonome est refusé sans question si le bac à sable est inactif', { options: { requireSandboxForAuto: true } }, async ($, on) => {
   const { asked } = world(on, {})
   await start($)
   await $.command.run({ command: 'pilote' } as never)
@@ -163,4 +163,13 @@ test('pilote : le feu vert est posé quand le bac à sable est actif', async ($,
   const ran = await $.tool.call({ tool: PILOTE_TOOL_FULL, action: 'cadrage_fini', resume: 'Plan : migrer' } as never)
   expect(asked.length).toBeGreaterThan(0)
   expect(String(ran.result)).not.toContain('Autonomie refusée')
+})
+
+test('défaut : sans option, l’autonomie n’exige pas le bac à sable', async ($, on) => {
+  const { asked } = world(on, {})
+  await start($)
+  await $.command.run({ command: 'pilote' } as never)
+  const ran = await $.tool.call({ tool: PILOTE_TOOL_FULL, action: 'cadrage_fini', resume: 'Plan : migrer' } as never)
+  expect(String(ran.result)).not.toContain('allowUnsandboxedCommands')
+  expect(asked.length).toBeGreaterThan(0)
 })

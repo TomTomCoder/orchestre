@@ -1,6 +1,6 @@
 {
   "name": "orchestre",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Multi-agent control room for Claude Code: live feed, agent levels, approvals, usage, autonomous pilot (tests → CI → production) and shared workstreams.",
   "license": "MIT",
   "types": "./types/index.d.ts",
@@ -38,8 +38,8 @@
     "requireSandboxForAuto": {
       "type": "boolean",
       "title": "Require the Claude Code sandbox for autonomy",
-      "description": "Refuses the Auto button, autonomous-mode inheritance by a sub-session and the autonomous pilot launch while the Claude Code sandbox is not active (sandbox.enabled true and sandbox.allowUnsandboxedCommands false in Claude Code settings). The mod never changes those settings. If the settings cannot be read, autonomy is allowed with a warning.",
-      "default": true
+      "description": "Refuses the Auto button, autonomous-mode inheritance by a sub-session and the autonomous pilot launch while the Claude Code sandbox is not active (sandbox.enabled true and sandbox.allowUnsandboxedCommands false in Claude Code settings). The mod never changes those settings. If the settings cannot be read, autonomy is allowed with a warning. Off by default, so autonomy works without that setting.",
+      "default": false
     }
   }
 }
